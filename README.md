@@ -17,6 +17,9 @@ This repository is the shared set of connectors, so nobody has to write one agai
 How a connector talks to Waykey is one standard for every AI: [STANDARD.md](STANDARD.md).
 What a connector must pass before it goes in: [ACCEPTANCE.md](ACCEPTANCE.md).
 
+Every connector is separate: it needs only Waykey and its own AI. Download Waykey, install it, put in the connector
+of your AI — nothing else.
+
 **Adding a connector for another AI:** a folder named after the AI form, with a `README.md` (what it does, how to
 install and remove it, what it changes on the computer), its files, and the acceptance results. Never put keys,
 passwords, personal names or a user's own paths into it: write `<waykey.exe>` and `<agent folder>` instead.
@@ -41,6 +44,9 @@ passwords, personal names or a user's own paths into it: write `<waykey.exe>` an
 
 Как коннектор говорит с Waykey — один стандарт для всех ИИ: [STANDARD.md](STANDARD.md).
 Что коннектор должен пройти, прежде чем попасть сюда: [ACCEPTANCE.md](ACCEPTANCE.md).
+
+Каждый коннектор отдельный: ему нужны только Waykey и свой ИИ. Скачали Waykey, установили, поставили коннектор
+своего ИИ — больше ничего.
 
 **Коннектор для другого ИИ:** папка с именем формы ИИ, в ней `README.md` (что делает, как поставить и убрать, что
 меняет на компьютере), файлы и результаты приёмки. Никаких ключей, паролей, имён людей и личных путей: пишите
