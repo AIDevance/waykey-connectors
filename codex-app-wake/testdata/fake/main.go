@@ -1,6 +1,6 @@
 //go:build windows
 
-// fake - the test stand-in for waykey.exe, codex.exe, explorer.exe and ChatGPT.exe; what it plays is its own file
+// fake - the test stand-in for waykey.exe, codex.exe, explorer.exe, ChatGPT.exe and a launcher; what it plays is its own file
 // name. It never runs anything and never touches the real Waykey or Codex: it only records its argv into FAKE_DIR.
 package main
 
@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -49,6 +51,7 @@ func main() {
 			return
 		}
 		if len(args) > 0 && args[0] == "wait" {
+			record("waykey-wait-pids.log", os.Getpid())
 			ms, _ := filepath.Glob(filepath.Join(dir, "wait-*.jsonl"))
 			sort.Strings(ms)
 			for _, m := range ms {
@@ -59,7 +62,15 @@ func main() {
 					return
 				}
 			}
-			time.Sleep(10 * time.Minute) // nothing: a wait holds (ended by its timeout or a kill)
+			hold := 10 * time.Minute // nothing: a wait holds (ended by its timeout or a kill); then «no messages», exit 0
+			for i := range args {
+				if args[i] == "--timeout" && i+1 < len(args) {
+					if n, err := strconv.Atoi(args[i+1]); err == nil && time.Duration(n)*time.Second < hold {
+						hold = time.Duration(n) * time.Second
+					}
+				}
+			}
+			time.Sleep(hold)
 			return
 		}
 		os.Exit(2)
@@ -79,7 +90,18 @@ func main() {
 		fmt.Println("queued")
 	case strings.HasPrefix(name, "fakeexplorer"):
 		record("explorer-calls.log", args)
+		if _, err := os.Stat(filepath.Join(dir, "explorer-hang")); err == nil {
+			time.Sleep(10 * time.Minute)
+		}
 		os.Exit(1) // the real explorer.exe returns 1 after opening a link
+	case strings.HasPrefix(name, "fakelauncher"): // starts its argv as a child (the test's «conhost»), then stays
+		c := exec.Command(args[0], args[1:]...)
+		c.Stdout, c.Stderr = os.Stdout, os.Stderr
+		if err := c.Start(); err != nil {
+			os.Exit(8)
+		}
+		record("launcher-child.log", c.Process.Pid)
+		time.Sleep(time.Hour)
 	default:
 		os.Exit(7)
 	}
