@@ -32,6 +32,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode"
@@ -39,7 +40,7 @@ import (
 	"unsafe"
 )
 
-const version = "1.0.1"
+const version = "1.0.2"
 
 // ---- configuration ----
 
@@ -647,15 +648,23 @@ func commandLine(pid uint32) (string, bool) {
 	return "", false
 }
 
-// appScan - running: the app's main process runs - a ChatGPT.exe of this package (<package>\app\ChatGPT.exe) that
-// is not an Electron helper (a helper has «--type=...» in its command line; when that cannot be read, a helper is
-// one whose parent is such a process too). foreign: a main ChatGPT.exe of ANOTHER OpenAI.Codex package folder runs
-// (the app was updated: the cached folder is old).
-func appScan(pkg string) (running, foreign bool) {
+// appScans - how many process scans ran (the tests count them: no scan may run every poll while the app runs).
+var appScans atomic.Int64
+
+// packageMark - a folder of the OpenAI.Codex package (lower case) in a process's image path. The tests use their own
+// mark, so the real Codex app running on the test computer is not taken for another package of theirs.
+var packageMark = `\openai.codex_`
+
+// appScan - pid: the app's main process (0 - it does not run) - a ChatGPT.exe of this package
+// (<package>\app\ChatGPT.exe) that is not an Electron helper (a helper has «--type=...» in its command line; when
+// that cannot be read, a helper is one whose parent is such a process too). foreign: a main ChatGPT.exe of ANOTHER
+// OpenAI.Codex package folder runs (the app was updated: the cached folder is old).
+func appScan(pkg string) (pid uint32, foreign bool) {
+	appScans.Add(1)
 	want := strings.ToLower(filepath.Clean(filepath.Join(pkg, "app", "ChatGPT.exe")))
 	snap, err := syscall.CreateToolhelp32Snapshot(syscall.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
-		return false, false
+		return 0, false
 	}
 	defer syscall.CloseHandle(snap)
 	type proc struct {
@@ -679,7 +688,7 @@ func appScan(pkg string) (running, foreign bool) {
 		}
 		if img == want {
 			mine = append(mine, proc{pe.ProcessID, pe.ParentProcessID, kind})
-		} else if kind == 1 && strings.Contains(img, `\openai.codex_`) {
+		} else if kind == 1 && strings.Contains(img, packageMark) {
 			foreign = true
 		}
 	}
@@ -689,15 +698,76 @@ func appScan(pkg string) (running, foreign bool) {
 	}
 	for _, p := range mine {
 		if p.kind == 1 || (p.kind == 0 && !ours[p.parent]) {
-			return true, foreign
+			return p.pid, foreign
 		}
 	}
-	return false, foreign
+	return 0, foreign
 }
 
 func appRunning(pkg string) bool {
-	r, _ := appScan(pkg)
-	return r
+	pid, _ := appScan(pkg)
+	return pid != 0
+}
+
+// watchApp - the reason to end the session's wait: the app closed, or the chat was unbound or rebound ("" - ctx
+// ended). The app's main process (pid) is waited on by its handle, which Windows signals when it ends, so no
+// process scan runs while the app runs: a scan every poll cost ~1 % of a core on a weak computer (measured live
+// 18.12.2026). Only the binding (a small file) is read every poll. When no handle can be held, the app is scanned
+// every poll as before.
+func (r *runner) watchApp(ctx context.Context, pkg, thread string, pid uint32) string {
+	var h syscall.Handle
+	defer func() {
+		if h != 0 {
+			syscall.CloseHandle(h)
+		}
+	}()
+	ms := uint32(r.c.poll / time.Millisecond)
+	for {
+		if h == 0 {
+			if pid == 0 {
+				return "the app closed"
+			}
+			if x, err := syscall.OpenProcess(synchronize, false, pid); err == nil {
+				// a pid is not given to another process while a handle to it is held: a scan after the open that finds
+				// the same main proves the handle is the app's
+				if p, _ := appScan(pkg); p == pid {
+					h = x
+				} else {
+					syscall.CloseHandle(x)
+					pid = p
+					continue
+				}
+			}
+		}
+		if h != 0 {
+			ev, err := syscall.WaitForSingleObject(h, ms)
+			if err == nil && ev == syscall.WAIT_OBJECT_0 { // the main ended: another main of the package may run
+				syscall.CloseHandle(h)
+				h = 0
+				pid, _ = appScan(pkg)
+				continue
+			}
+			if err != nil { // the wait itself failed: scan every poll instead, never spin
+				syscall.CloseHandle(h)
+				h = 0
+				if !sleepCtx(ctx, r.c.poll) {
+					return ""
+				}
+				pid, _ = appScan(pkg)
+				continue
+			}
+		} else if !sleepCtx(ctx, r.c.poll) { // no handle can be held: scan every poll
+			return ""
+		} else if pid, _ = appScan(pkg); pid == 0 {
+			return "the app closed"
+		}
+		if ctx.Err() != nil {
+			return ""
+		}
+		if r.boundThread() != thread {
+			return "the chat was unbound or bound to another chat"
+		}
+	}
 }
 
 // ---- the envelope ----
@@ -974,15 +1044,15 @@ func (r *runner) loop(ctx context.Context) {
 			back = min(back*2, 5*time.Minute)
 			continue
 		}
-		running, foreign := appScan(pkg)
-		if !running {
+		pid, foreign := appScan(pkg)
+		if pid == 0 {
 			r.foreign = foreign
 			r.phase("app-off") // the app is closed: hold no subscription (honest «no AI»), never cold-start it
 			sleepCtx(ctx, r.c.poll)
 			continue
 		}
 		r.lv.Deferred = nil
-		ok := r.session(ctx, pkg, thread)
+		ok := r.session(ctx, pkg, thread, pid)
 		if !ok && ctx.Err() == nil {
 			sleepCtx(ctx, back)
 			back = min(back*2, 5*time.Minute)
@@ -994,46 +1064,37 @@ func (r *runner) loop(ctx context.Context) {
 
 // session - waits with one subscription while the app runs and the chat stays bound. A new subscription afterwards
 // gives the untaken messages again (Waykey: «a new Sub gives the untaken ones again»), so a message given while the
-// app was going away comes back when it is up again.
-func (r *runner) session(ctx context.Context, pkg, thread string) bool {
+// app was going away comes back when it is up again. pid - the app's main process (watchApp waits on it).
+func (r *runner) session(ctx context.Context, pkg, thread string, pid uint32) bool {
 	r.lv.Sub = "codex-wake-" + randHex(4)
 	r.phase("waiting")
-	for ctx.Err() == nil {
-		wctx, cancel := context.WithCancel(ctx)
-		gone := make(chan string, 1)
-		go func() { // the app closed, or the chat was unbound or rebound, while waiting: end the wait (the subscription)
-			t := time.NewTicker(r.c.poll)
-			defer t.Stop()
-			for {
-				select {
-				case <-wctx.Done():
-					gone <- ""
-					return
-				case <-t.C:
-					why := ""
-					if !appRunning(pkg) {
-						why = "the app closed"
-					} else if r.boundThread() != thread {
-						why = "the chat was unbound or bound to another chat"
-					}
-					if why != "" {
-						gone <- why
-						cancel()
-						return
-					}
-				}
-			}
-		}()
+	// one watcher for the whole session: the app closed, or the chat was unbound or rebound -> end the wait (the
+	// subscription); finish stops it and gives its reason, once per return
+	sctx, stop := context.WithCancel(ctx)
+	res := make(chan string, 1)
+	go func() {
+		w := r.watchApp(sctx, pkg, thread, pid)
+		if w != "" {
+			stop()
+		}
+		res <- w
+	}()
+	finish := func() string {
+		stop()
+		return <-res
+	}
+	for {
+		wctx, cancel := context.WithCancel(sctx)
 		msgs, err := r.waitOnce(wctx)
 		cancel()
-		if why := <-gone; why != "" {
-			r.logf("%s: the wait is ended", why)
-			return true
-		}
-		if ctx.Err() != nil {
+		if sctx.Err() != nil {
+			if why := finish(); why != "" {
+				r.logf("%s: the wait is ended", why)
+			}
 			return true
 		}
 		if err != nil {
+			finish()
 			r.logf("waykey wait: %v", err)
 			r.phase("error")
 			return false
@@ -1046,10 +1107,10 @@ func (r *runner) session(ctx context.Context, pkg, thread string) bool {
 			}
 		}
 		if deferred {
+			finish()
 			return true
 		}
 	}
-	return true
 }
 
 func (r *runner) waitOnce(ctx context.Context) ([]message, error) {

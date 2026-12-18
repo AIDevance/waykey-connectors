@@ -32,6 +32,7 @@ var (
 )
 
 func TestMain(m *testing.M) {
+	packageMark = `\openai.codex-test_`        // the real Codex app running here is no package of the tests (found 18.12)
 	if d := os.Getenv("CXCONN_TMP"); d != "" { // where the fakes and every test's folder go (default: the temp folder)
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			panic(err)
@@ -453,6 +454,31 @@ func TestAppClosesDuringWaitEndsSubscription(t *testing.T) {
 	wp := s.pids("waykey-wait-pids.log")[0]
 	s.stopApp()
 	s.eventually("phase app-off after the app closed", s.phaseIs("app-off"))
+	s.eventually("the wait's process ended", func() bool { return !processAlive(wp, "fakewaykey.exe") })
+}
+
+// 3e (live 18.12: ~1 % of a core idle). While the app runs and a wait is held, no process scan runs every poll: the
+// app's main process is waited on by its handle. The binding is still followed every poll; the app's end is seen at
+// once (3c).
+func TestNoProcessScanWhileTheAppRuns(t *testing.T) {
+	s := newStand(t)
+	s.startApp()
+	s.bind()
+	stop := s.run()
+	defer stop()
+	s.eventually("a wait held", func() bool { return s.waits() == 1 && len(s.pids("waykey-wait-pids.log")) == 1 })
+	time.Sleep(3 * s.c.poll) // the session's first look settles
+	n0 := appScans.Load()
+	time.Sleep(10 * s.c.poll)
+	if n := appScans.Load() - n0; n > 1 {
+		t.Fatalf("%d process scans in %v of a held wait (poll %v): the app is scanned, not waited on", n,
+			10*s.c.poll, s.c.poll)
+	}
+	wp := s.pids("waykey-wait-pids.log")[0]
+	if err := cmdUnbind(s.c); err != nil {
+		t.Fatal(err)
+	}
+	s.eventually("phase unbound after unbind", s.phaseIs("unbound"))
 	s.eventually("the wait's process ended", func() bool { return !processAlive(wp, "fakewaykey.exe") })
 }
 
@@ -993,7 +1019,7 @@ func TestPackageLookupIsCached(t *testing.T) {
 func TestPackageRelookup(t *testing.T) {
 	s := newStand(t)
 	a := copyPkg(t, filepath.Join(t.TempDir(), "A"))
-	b := copyPkg(t, filepath.Join(t.TempDir(), "OpenAI.Codex_9.9.9.0_x64__test"))
+	b := copyPkg(t, filepath.Join(t.TempDir(), "OpenAI.Codex-Test_9.9.9.0_x64__test"))
 	n := 0
 	var answer func() (string, error)
 	s.c.pkgDir, s.c.relookup = "", time.Hour
