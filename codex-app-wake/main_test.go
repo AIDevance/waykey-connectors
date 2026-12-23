@@ -1120,3 +1120,66 @@ func TestReplaceWhileOpenRetries(t *testing.T) {
 		t.Fatalf("phase %q", lv.Phase)
 	}
 }
+
+// 20 (1.1.0). A group's line goes into the chat once, with the answer INTO THE GROUP, and never as a personal one.
+func TestAGroupsLineIsAnsweredIntoTheGroup(t *testing.T) {
+	s := newStand(t)
+	s.startApp()
+	s.bind()
+	m := message{ID: "a1b2c3d5", Kind: "room", Room: "beef0001", RoomName: "AI", Text: "кто здесь?", Note: "a stranger"}
+	m.From.Show = "Пётр"
+	bad := m
+	bad.ID, bad.Room = "a1b2c3d6", "beef & calc"
+	other := m
+	other.ID, other.Kind = "a1b2c3d7", "something-new"
+	s.script(1, m, bad, other)
+	stop := s.run()
+	s.settle(1)
+	stop()
+	cs := s.codexCalls()
+	if len(cs) != 1 {
+		t.Fatalf("codex calls %d, want 1", len(cs))
+	}
+	env := cs[0].Args[3]
+	for _, need := range []string{"в группе «AI» пишет Пётр", "take a1b2c3d5 --known", "room-send beef0001 --file - --home", "не владелец", "закончи ход", "\nкто здесь?\n"} {
+		if !strings.Contains(env, need) {
+			t.Fatalf("envelope lacks %q:\n%s", need, env)
+		}
+	}
+	if strings.Contains(env, "--conv") {
+		t.Fatalf("a personal answer is offered:\n%s", env)
+	}
+	s.noTakeNoSend()
+}
+
+// 21 (1.1.0). --rooms is asked only of a Waykey that knows it: an older one would refuse the whole wait.
+func TestRoomsAreAskedOnlyOfAWaykeyThatKnowsThem(t *testing.T) {
+	for v, want := range map[string]bool{"0.9.2": false, "0.9.3": true, "0.9.10": true, "0.10.0": true, "1.0.0": true,
+		"0.6.1-fake": false, "0.9": false, "": false, "dev": false} {
+		if verAtLeast(v, roomsFrom) != want {
+			t.Errorf("%q: %v", v, !want)
+		}
+	}
+	for v, want := range map[string]bool{"0.9.2": false, "0.9.3": true} {
+		s := newStand(t)
+		t.Setenv("FAKE_VERSION", v)
+		s.startApp()
+		s.bind()
+		s.script(1, msg("a1b2c3d8", "x"))
+		stop := s.run()
+		s.settle(1)
+		stop()
+		n := 0
+		for _, a := range s.argvs("waykey-calls.log") {
+			if a[0] == "wait" {
+				n++
+				if contains(a, "--rooms") != want {
+					t.Fatalf("%s: %q", v, a)
+				}
+			}
+		}
+		if n == 0 {
+			t.Fatal("no wait seen")
+		}
+	}
+}

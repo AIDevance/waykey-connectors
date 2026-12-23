@@ -47,7 +47,11 @@ func main() {
 	case strings.HasPrefix(name, "fakewaykey"):
 		record("waykey-calls.log", args)
 		if len(args) > 0 && args[0] == "status" {
-			fmt.Println(`{"Card":"Codex · app · TAGX1","AI":"listening","WaitsKnown":1,"WaitsOpen":0,"Version":"0.6.1-fake"}`)
+			v := os.Getenv("FAKE_VERSION")
+			if v == "" {
+				v = "0.6.1-fake"
+			}
+			fmt.Println(`{"Card":"Codex · app · TAGX1","AI":"listening","WaitsKnown":1,"WaitsOpen":0,"Version":"` + v + `"}`)
 			return
 		}
 		if len(args) > 0 && args[0] == "wait" {
