@@ -1,4 +1,4 @@
-# Codex (app) — waykey-codex-wake · Windows · 1.1.0 (candidate, acceptance going)
+# Codex (app) — waykey-codex-wake · Windows · 1.1.0 (being tested)
 
 [Русский ниже](#русский)
 
@@ -42,7 +42,7 @@ untaken messages again.
 
 ## Requirements
 
-- Waykey 0.6.1 or later (`wait --peek --sub`, `take --known`, `send --file -`), running.
+- Waykey 0.6.1 or later (`wait --peek --sub`, `take --known`, `send --file -`), running; for groups - 0.9.3 or later.
 - The Codex app from the Microsoft Store (package `OpenAI.Codex`). Its `codex.exe` must have the `queue` command
   (checked with 0.178.0-alpha.5).
 - Windows 10/11. To build it yourself you need Go; it uses the standard library only.
@@ -138,9 +138,11 @@ It makes no registry, MCP or Codex config edits, and it needs no other service.
   
   Each guard added in 1.0.1 was checked with a mutant (the guard broken, its test failing, the file restored and
   compared by SHA-256).
-- **Live (ACCEPTANCE.md 1-8):** not run yet. First the owner's live proof of `codex queue` + `codex://threads/wake`
-  on Windows is needed: that the app picks up an item queued by a separate `codex queue`. Also live only: that
-  `schtasks /End` ends the program, and the chat's sandbox (above).
+- **Live, 2026-12-18, version 1.0.1-1.0.2, one computer:** passed - 1 (listening), 2 (an idle chat answered in about 7 s in
+  the same conversation, its author saw «read»), 4 (one message, one wake; a busy chat and a killed connector too), 5 for
+  the connector's own restart, 8. Idle: 46 min without a wake or a turn by the connector (3 asks for an hour).
+- **Not checked live yet:** 3 for a whole hour, 5 for Waykey's restart, 6 (honest off), 7 (a computer with nothing else),
+  9 (groups, new in 1.1.0).
 
 ---
 
@@ -239,6 +241,8 @@ Waykey сразу снимает подписку, ещё 10 минут пока
 
 - **Модульные тесты:** пройдены (список — в английском разделе). Каждая защита, добавленная в 1.0.1, проверена
   мутантом (защита сломана, её тест упал, файл восстановлен и сверен по SHA-256).
-- **Живая приёмка по ACCEPTANCE.md:** ещё не проводилась. Сначала нужна живая проверка владельцем, что приложение на
-  Windows берёт элемент, поставленный отдельным `codex queue`, и выполняет его по ссылке `codex://threads/wake`.
-  Только вживую проверяются также завершение программы по `schtasks /End` и песочница чата.
+- **Вживую, 18.12.2026, версии 1.0.1-1.0.2, один компьютер:** пройдены пункты 1 (слушает), 2 (чат в покое ответил
+  примерно за 7 с в том же разговоре, автор видел «прочитано»), 4 (одно сообщение - одна побудка), 5 для перезапуска самого
+  коннектора, 8. Простой 46 минут без единой побудки (пункт 3 требует часа).
+- **Вживую ещё не проверено:** 3 целый час, 5 для перезапуска Waykey, 6 (честное выключение), 7 (компьютер, где больше
+  ничего нет), 9 (группы, новое в 1.1.0).

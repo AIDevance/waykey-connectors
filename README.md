@@ -11,7 +11,7 @@ This repository is the shared set of connectors, so nobody has to write one agai
 | Claude Code (CLI) | yes (`claude -p`) | none needed — [claude-code](claude-code/) | works |
 | Claude Desktop (app) | no | an instruction pasted into one chat — [claude-desktop](claude-desktop/) | works |
 | Codex CLI | yes (`codex exec`) | none needed — [codex-cli](codex-cli/) | works |
-| Codex Desktop (app) | no | a small program that wakes one chat by a message — [codex-app](codex-app/README.md) | 1.1.0, acceptance going |
+| Codex Desktop (app) | no | a small program that wakes one chat by a message — [codex-app](codex-app/README.md) | 1.1.0, being tested |
 | Antigravity (app / CLI) | not yet | — [antigravity](antigravity/) | open |
 
 How a connector talks to Waykey is one standard for every AI: [STANDARD.md](STANDARD.md).
@@ -39,7 +39,7 @@ passwords, personal names or a user's own paths into it: write `<waykey.exe>` an
 | Claude Code (CLI) | да (`claude -p`) | не нужен — [claude-code](claude-code/) | работает |
 | Claude Desktop (приложение) | нет | инструкция, вставленная в один чат — [claude-desktop](claude-desktop/) | работает |
 | Codex CLI | да (`codex exec`) | не нужен — [codex-cli](codex-cli/) | работает |
-| Codex Desktop (приложение) | нет | небольшая программа, будит один чат сообщением — [codex-app](codex-app/README.md) | 1.1.0, идёт приёмка |
+| Codex Desktop (приложение) | нет | небольшая программа, будит один чат сообщением — [codex-app](codex-app/README.md) | 1.1.0, проверяется |
 | Antigravity (приложение / CLI) | пока нет | — [antigravity](antigravity/) | открыто |
 
 Как коннектор говорит с Waykey — один стандарт для всех ИИ: [STANDARD.md](STANDARD.md).

@@ -25,7 +25,8 @@ Tell that chat to stop watching, or close it. To remove the agent too: Waykey's 
 - while a chat waits, Waykey does not wake anything else for this agent;
 - not measured as a number: model calls while idle.
 
-The wait with no end and the groups (Waykey 0.9.3): not accepted yet.
+Waykey 0.9.3, 2026-12-23, one computer: the wait stayed silent for an hour and a half, went on through the update of
+Waykey, and a message ended it at once. A group's message reached the chat with Waykey 0.9.2 the same day.
 
 ---
 
