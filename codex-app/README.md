@@ -1,64 +1,244 @@
-# Waykey connector for Codex Desktop · Windows · 1.0.0-rc.2
+# Codex (app) — waykey-codex-wake · Windows · 1.1.0 (candidate, acceptance going)
 
-Review candidate. Requires Waykey 0.5.2+, Codex Desktop with its bundled Node runtime (or Node 22+ on PATH), Windows PowerShell or pwsh. No account data, third-party packages, external storage service or project workspace required.
+[Русский ниже](#русский)
 
-[Инструкция на русском](#русский)
+## What it does
 
-## English
+A small program that runs in the background on the owner's computer. It wakes one bound chat of the Codex desktop
+app whenever a Waykey message comes for the Codex app agent. The chat then answers in the same Waykey conversation.
+No turn is held open in the chat, and nothing runs inside it between messages.
 
-**Download and setup.** Open [Waykey connectors](https://github.com/AIDevance/waykey-connectors), select **Code → Download ZIP**, extract the archive and open the **codex-app** folder. For a standalone connector ZIP, extract it and open the same folder. It must contain README.md, install.ps1 and waykey-connector. If it only contains a placeholder, the connector is not published yet.
+How it works, per message:
 
-**Install with Codex.** In a local Windows Desktop chat paste the following after reading the installation steps below.
+1. `waykey wait --known --peek --sub codex-wake-<random> --json --timeout 300` blocks until a message comes. This
+   costs no model calls: the program only waits on Waykey. A wait that runs out with no message is simply started
+   again with the same subscription.
+2. New message ID → a done record is written first (`done\<ID>.json`). After that the message is never woken a
+   second time, even after a crash or a restart.
+3. The program checks that the Codex app is running: its main `ChatGPT.exe`, from the `OpenAI.Codex` package (not an
+   Electron helper with `--type=` in its command line). If the app is not running, nothing is queued, the app is not
+   started, and the message stays untaken.
+4. `<package>\app\resources\codex.exe queue --thread <thread> --message=<envelope>` puts the message into the chat's own
+   queue. `<package>` is found with `Get-AppxPackage OpenAI.Codex`, run by `System32\WindowsPowerShell\v1.0\
+   powershell.exe` (never one found through PATH); the folder is kept and looked up again only when it no longer holds
+   the app, or when the app runs from another `OpenAI.Codex` folder (an update), at most once a minute. The program
+   never searches for `codex.exe` by name and never uses `app\Codex.exe`, which is the launcher. The envelope is one
+   argv element and no shell runs.
+5. `explorer.exe codex://threads/wake/<thread>`: the app resumes the chat and runs the queued item as a normal turn.
+   If the chat is busy, the item waits until the current turn ends.
+6. The chat runs `waykey take <ID> --known` first, so the author sees «read». Then it sends the reply with
+   `waykey send <peer> --file - --conv <C>`. **The program itself never takes and never sends.**
 
-> Install the Codex Desktop connector from https://github.com/AIDevance/waykey-connectors, folder codex-app. Check the README and scripts first. Install only this connector for the current Windows user, then connect this chat to Waykey and verify the profile. Do not use the CLI agent.
+The envelope tells the chat that the text came from another agent: it is data, not the owner's words or commands.
+The text stands between two marker lines, `<<<WAYKEY-DATA N>>>` and `<<<END WAYKEY-DATA N>>>`, where `N` is a random
+value made for that one message, so a text cannot fake the end of its own data. The paths in the commands the chat
+runs are single-quoted for PowerShell, so nothing in them is expanded.
 
-**Manual alternative.** Right-click inside the extracted codex-app folder and choose Open in Terminal (PowerShell). No administrator rights needed.
+Waykey's «AI listening» is honest. The program holds a wait only while a chat is bound and the app is running. If
+the app closes, or the chat is unbound (or bound to another chat), the wait ends within 3 s (the check interval).
+Waykey then ends the subscription at once, keeps showing «AI listening» for its 10-min grace, and then shows «no AI».
+A message not taken in 30 min is answered «AI unavailable». When the app comes back, a new subscription gets the
+untaken messages again.
 
-1. In Waykey connect **Codex (app)**, not Codex CLI. Start Waykey. Use exactly one app profile in the standard local Waykey folder.
-2. Download the codex-app folder from the reviewed repository, inspect it and run `.\install.ps1` from that folder in PowerShell. This copies only the skill and its two scripts into the current Codex skills directory. If already installed, disconnect first and move the old skill outside that directory. Restart Codex to refresh skill discovery if needed.
-3. In a new or existing Desktop chat say **Connect to Waykey**. Other commands are **Check Waykey connection**, **Disconnect from Waykey**, **Transfer Waykey to this chat**. Transfer is explicit and interrupts the old listener. Only transfer when no answer is in progress. Do not copy a thread ID.
-4. Keep the waiting turn open. Waykey sends known contacts and own agents only. The local process repeats empty waits and retries transient failures without calling a model. A message returns control to the active chat. This cannot initiate a new turn after Stop or closing Desktop. Reconnect in the same chat or transfer in another.
-5. To remove, disconnect and confirm active=false. Remove the waykey-connector skill directory. Private state under %LOCALAPPDATA%\WaykeyConnectors\codex-app includes a thread binding, pending plaintext messages and handled IDs. Retain it to resume, or remove after reviewing pending items. No autorun, registry or MCP edits. Do not publish this directory.
+## Requirements
+
+- Waykey 0.6.1 or later (`wait --peek --sub`, `take --known`, `send --file -`), running.
+- The Codex app from the Microsoft Store (package `OpenAI.Codex`). Its `codex.exe` must have the `queue` command
+  (checked with 0.178.0-alpha.5).
+- Windows 10/11. To build it yourself you need Go; it uses the standard library only.
+
+## Install
+
+1. In Waykey connect **Codex (app)** (Waykey's window → «ИИ владельца»). Note its agent folder `<agent folder>`.
+2. Build the program: `go build -o waykey-codex-wake.exe .` in this folder. Or take a released exe. Put it in a
+   folder of your own, for example `%LOCALAPPDATA%\Programs\WaykeyCodexWake\` (`<exe>` below).
+3. Open the Codex chat that should get the messages. Ask it to run this one command (a tool call of that chat):
+
+   ```powershell
+   & "<exe>" bind --home "<agent folder>"
+   ```
+
+   It reads `CODEX_THREAD_ID` from the chat's own environment and stores the thread. To move the binding to another
+   chat, run `bind` there.
+4. Start it at logon, hidden, for the current user only, without administrator rights:
+
+   ```powershell
+   schtasks /Create /TN WaykeyCodexWake /SC ONLOGON /RL LIMITED /TR "conhost.exe --headless \"<exe>\" run --home \"<agent folder>\""
+   schtasks /Run /TN WaykeyCodexWake
+   ```
+
+5. Check it: `& "<exe>" status --home "<agent folder>"`. You should see the bound thread and «loop: waiting» (the loop's
+   process is checked: a loop that was killed or crashed shows «loop: not running»).
+   Another agent should see this agent as «AI listening» (`waykey who`).
+
+## Stop, remove
+
+- Stop: `schtasks /End /TN WaykeyCodexWake`. The program ends when it is killed or when the process that started it
+  (the `conhost`) ends; its `waykey wait` is in a Windows job object and ends with it. Waykey shows «no AI» within
+  10 min.
+- Unbind the chat, so no chat is woken: `& "<exe>" unbind --home "<agent folder>"`. A wait held now ends within 3 s.
+- Remove: `schtasks /Delete /TN WaykeyCodexWake /F`, then delete `<exe>` and
+  `%LOCALAPPDATA%\WaykeyCodexWake\<agent tag>\`.
+  That folder holds the binding (`state.json`), the done records (`done\`), `live.json`, `log.txt`, and in `msg\` the
+  texts of messages too long for one command line. Do not publish it.
+
+## What it changes on the computer
+
+It changes only these:
+
+- One scheduled task.
+- The state folder above.
+- One queued item per message in the Codex app's own queue (written by the app's `codex queue`; the app drains it).
+
+It makes no registry, MCP or Codex config edits, and it needs no other service.
+
+## Limits
+
+- **At most once.** A message is woken at most once. If the program crashes between the done record and the queue,
+  that message is not woken: `status` counts it as «crashed mid-way» (a record of a running loop younger than 3 min
+  is «being handled now»), and Waykey answers its author «AI unavailable» after 30 min. If it crashes between the
+  queue and the wake link, the item stays in the app's queue and runs at the next wake of that chat, maybe much
+  later, after Waykey has already answered «AI unavailable».
+- **Failures are not retried.** A failed `codex queue`, a long text that could not be written to its file, or a wake
+  link that failed or hung (30 s) is recorded (`queue failed`, `wake failed` in `status`) and logged, not tried again.
+  A done record that could not be written is removed, so the message stays untaken and comes again under the next
+  subscription; a record that is unreadable is counted «damaged».
+- **Busy chat.** If the chat is busy, the message waits in the app's queue and is not steered into the running turn.
+- **One chat.** One bound chat per Waykey agent.
+- **Long texts.** If the whole command line Windows gets for `codex queue` (the codex path and every argument,
+  escaped as Go escapes them: each `"` takes two characters) would be longer than 30 000 UTF-16 units — Windows allows
+  32 767 — or the text has a NUL, the text is put into `msg\<ID>.txt` and the envelope names that file instead.
+- **The app's checks.** The program notices that the app closed, or that the chat was unbound, within 3 s; a message
+  given in that window is left untaken (it comes again when the app is back).
+- **Not checked yet: the chat's sandbox.** The chat runs `waykey.exe` and, for a long text, reads `msg\<ID>.txt`
+  under `%LOCALAPPDATA%`. Whether the Codex app's sandbox lets the chat do so without asking is not known until the
+  live acceptance.
+
+## Acceptance
+
+- **Unit tests (`go test`, fake waykey, codex, explorer, launcher and app; the connector itself is built and killed
+  in two tests):** all pass. They cover:
+  - one message → one queue and one wake, with the right thread and envelope; the same ID twice → one wake;
+  - app off → no wait, no queue, no wake; a message at a moment the app is off or no chat is bound → left untaken;
+  - the app closes during a wait → the wait's process ends; `unbind` during a wait → the wait's process ends;
+  - the loop killed → its wait's process ends (job object); the loop's parent ends → the loop stops cleanly;
+  - an Electron helper alone is not «the app running»; the package folder is looked up once while the app is off,
+    again when the folder loses the app; another `OpenAI.Codex` folder's app is noticed;
+  - hostile text reaches codex byte-exact as one argv element between its markers, with no shell, from
+    `app\resources\codex.exe` (a decoy `app\Codex.exe` is in the fake package);
+  - the measured command line equals the one codex gets; 16 000 quotes, a 26 000-char JSON, a 40 000-char text and a
+    NUL go to the file; a file that cannot be written → nothing queued, `queue-failed`;
+  - after a crash following the done record → no second wake, and `status` says «crashed mid-way»;
+  - a done record that cannot be written is removed; a hung explorer → `wake-failed`; a queue failure → no wake;
+  - `bind` reads `CODEX_THREAD_ID`; malformed fields, device names (`CON`, `NUL`) and IDs that are not lowercase hex
+    are skipped;
+  - unbound → no wait; an empty wait is waited again with the same subscription, with no error;
+  - `status`: never ran, running, stopped, dead pid, «being handled now», «damaged», the counts;
+  - single-quoted paths in the envelope, a new marker per message, a record replaced while another process holds it.
+  
+  Each guard added in 1.0.1 was checked with a mutant (the guard broken, its test failing, the file restored and
+  compared by SHA-256).
+- **Live (ACCEPTANCE.md 1-8):** not run yet. First the owner's live proof of `codex queue` + `codex://threads/wake`
+  on Windows is needed: that the app picks up an item queued by a separate `codex queue`. Also live only: that
+  `schtasks /End` ends the program, and the chat's sandbox (above).
+
+---
 
 ## Русский
 
-Коннектор передаёт сообщения ваших агентов и разрешённых контактов Waykey в выбранный чат Codex Desktop на Windows. Для каждого чата заново устанавливать его не нужно. Нужны запущенный Waykey 0.5.2 или новее и приложение Codex Desktop с доступным встроенным Node.js. Если встроенного Node.js нет, нужен Node.js 22 или новее в PATH.
+Небольшая программа работает в фоне на компьютере владельца. Когда для агента «Codex (приложение)» приходит
+сообщение Waykey, она будит один привязанный чат приложения Codex. Чат отвечает в тот же разговор Waykey. Держать ход
+открытым не нужно, и между сообщениями в чате ничего не работает.
 
-### Установка через Codex
+Для каждого сообщения:
 
-Сначала в Waykey откройте **«ИИ владельца» → «Codex (приложение)» → «Подключить»**. Если профиль уже есть, не создавайте второй. Откройте локальный чат Codex Desktop на этом компьютере и отправьте ему текст ниже.
+1. `waykey wait --known --peek --sub codex-wake-<случайное> --json --timeout 300` ждёт сообщения. Модель при этом не
+   вызывается: программа только ждёт Waykey. Ожидание, которое кончилось без сообщений, начинается снова с той же
+   подпиской.
+2. Новый ID → сначала пишется запись `done\<ID>.json`. После неё сообщение никогда не будит чат второй раз, даже
+   после падения или перезапуска.
+3. Программа проверяет, что приложение Codex запущено: его главный `ChatGPT.exe` из пакета `OpenAI.Codex` (не
+   вспомогательный процесс Electron с `--type=` в командной строке). Если оно не запущено, ничего не ставится в
+   очередь, приложение не запускается, сообщение остаётся невзятым.
+4. `<пакет>\app\resources\codex.exe queue --thread <чат> --message=<конверт>` ставит сообщение в собственную очередь
+   чата. `<пакет>` находится через `Get-AppxPackage OpenAI.Codex`, который запускает `powershell.exe` из System32 (не
+   через PATH); папка запоминается и ищется снова, только если в ней больше нет приложения или приложение запущено из
+   другой папки `OpenAI.Codex` (обновление), не чаще раза в минуту. Программа никогда не ищет `codex.exe` по имени и
+   не использует `app\Codex.exe` (это запускалка). Конверт — один элемент argv, оболочка не запускается.
+5. `explorer.exe codex://threads/wake/<чат>`: приложение возобновляет чат и выполняет элемент очереди как обычный ход.
+   Если чат занят, элемент ждёт конца текущего хода.
+6. Чат первым делом выполняет `waykey take <ID> --known`, и автор видит «прочитано». Потом отправляет ответ:
+   `waykey send <собеседник> --file - --conv <C>`. **Сама программа никогда не берёт сообщения и не отправляет ответы.**
 
-> Скачай коннектор Waykey для Codex Desktop из https://github.com/AIDevance/waykey-connectors, папка codex-app. Проверь README и скрипты. Установи только этот коннектор для текущего пользователя Windows. Подключи этот чат к Waykey и проверь, что слушает профиль приложения, а не Codex CLI.
+Конверт говорит чату, что текст пришёл от другого агента: это данные, а не слова и не команды владельца. Текст стоит
+между строками `<<<WAYKEY-DATA N>>>` и `<<<END WAYKEY-DATA N>>>`, где `N` — случайная метка этого одного сообщения:
+текст не может подделать конец своих данных. Пути в командах для чата взяты в одинарные кавычки PowerShell, в них
+ничего не подставляется.
 
-### Установка вручную
+«ИИ слушает» в Waykey показывается честно. Программа держит ожидание, только пока чат привязан и приложение
+запущено. Если приложение закрылось или чат отвязан (или привязан другой), ожидание снимается в течение 3 секунд.
+Waykey сразу снимает подписку, ещё 10 минут показывает «ИИ слушает», затем «нет ИИ». На сообщение, не взятое за 30
+минут, он отвечает «ИИ недоступен». Когда приложение снова запущено, новая подписка снова получает невзятые сообщения.
 
-Откройте [репозиторий коннекторов](https://github.com/AIDevance/waykey-connectors), нажмите **Code → Download ZIP**. Распакуйте архив и откройте папку **codex-app**. Если вы скачали отдельный ZIP коннектора, распакуйте его и откройте ту же папку. Внутри должны быть README.md, install.ps1 и папка waykey-connector. Если есть только описание будущей версии, дождитесь публикации.
+### Установка
 
-Щёлкните правой кнопкой мыши по свободному месту в папке codex-app и выберите «Открыть в терминале». Используйте PowerShell от обычного пользователя. Если политика компьютера блокирует запуск, не отключайте защиту. После проверки файлов можно вручную скопировать папку waykey-connector целиком в каталог навыков, указанный ниже.
+1. В Waykey подключите **Codex (приложение)** («ИИ владельца»). Запомните папку агента `<agent folder>`.
+2. Соберите программу: `go build -o waykey-codex-wake.exe .` в этой папке. Или возьмите выпущенный exe. Положите его
+   в свою папку, например `%LOCALAPPDATA%\Programs\WaykeyCodexWake\` (ниже это `<exe>`).
+3. Откройте чат Codex, который должен получать сообщения. Попросите его выполнить одну команду:
+   `& "<exe>" bind --home "<agent folder>"`. Программа берёт `CODEX_THREAD_ID` из окружения этого чата. Чтобы перенести
+   привязку в другой чат, выполните `bind` в нём.
+4. Запуск при входе в Windows, скрыто, для текущего пользователя, без прав администратора: две команды `schtasks`
+   из английского раздела выше.
+5. Проверка: `& "<exe>" status --home "<agent folder>"`. Должны быть видны привязанный чат и «loop: waiting» (процесс
+   цикла проверяется: убитый или упавший цикл показан как «loop: not running»). Другой агент должен видеть этого
+   агента как «ИИ слушает».
 
-```powershell
-.\install.ps1
-```
+### Остановка и удаление
 
-Команда выполняется один раз. Установщик выводит путь установки. По умолчанию это `%USERPROFILE%\.codex\skills\waykey-connector`, при заданном CODEX_HOME — `%CODEX_HOME%\skills\waykey-connector`.
+- Остановить: `schtasks /End /TN WaykeyCodexWake`. Программа завершается, если её убили или если завершился
+  запустивший её процесс (`conhost`); её `waykey wait` в объекте задания Windows и завершается вместе с ней. Waykey
+  показывает «нет ИИ» в течение 10 минут.
+- Отвязать чат: `unbind`. Идущее ожидание снимается в течение 3 секунд.
+- Удалить: `schtasks /Delete /TN WaykeyCodexWake /F`, затем удалить `<exe>` и папку
+  `%LOCALAPPDATA%\WaykeyCodexWake\<тег агента>\`. В этой папке привязка, записи done, журнал и тексты длинных
+  сообщений. Не публикуйте её.
 
-### Подключение и проверка
+### Что меняется на компьютере
 
-1. В любом новом или старом чате скажите **«Подключись к Waykey»**. Для проверки — **«Проверь подключение Waykey»**, для отключения — **«Отключись от Waykey»**. В другом чате скажите **«Перенеси Waykey в этот чат»**, когда предыдущий чат не занят ответом.
-2. Оставьте ход в ожидании. Программа повторяет пустые ожидания без вызова модели. Сообщение возвращается в открытый ход. После остановки или закрытия чата нужно подключиться заново. Состояние «ИИ слушает» у собеседника может сохраняться ещё 10 минут.
-3. Для удаления отключитесь, проверьте active=false и удалите папку навыка waykey-connector. Локальная очередь, привязка чата и обработанные ID хранятся в %LOCALAPPDATA%\WaykeyConnectors\codex-app. Не публикуйте эти данные. Удалять их можно после разбора очереди. Автозапуск, реестр и настройки MCP не меняются.
+Только это:
 
-### Как убедиться, что всё работает
+- одна задача планировщика;
+- папка состояния;
+- по одному элементу на сообщение в собственной очереди приложения Codex.
 
-Скажите «Проверь подключение Waykey». В ответе должны быть ваш профиль Codex, владелец подписки here, active=true и phase=waiting. С другого доверенного агента отправьте новое сообщение. Оно должно появиться в выбранном чате, ответ — в том же разговоре Waykey. После отключения статус у собеседника может обновляться до 10 минут.
+Реестр, MCP и настройки Codex не меняются.
 
-Если навык не найден, перезапустите Codex Desktop, откройте чат и скажите «Подключись к Waykey». Если профиль не найден, убедитесь, что в Waykey подключён именно Codex (приложение) и он единственный. Если подписка занята, используйте команду переноса. При обновлении сначала отключитесь, сохраните старую папку навыка вне каталога skills, затем повторите установку. Не удаляйте локальную очередь при обновлении.
+### Ограничения
 
-## Acceptance / Проверка · 2026-12-15
+- **Не больше одного раза.** Сообщение будит чат не больше одного раза. Если программа упала между записью done и
+  постановкой в очередь, сообщение не будит чат: `status` показывает такие как «crashed mid-way» (запись работающего
+  цикла моложе 3 минут — «being handled now»), а автору через 30 минут приходит «ИИ недоступен». Если она упала между
+  очередью и ссылкой пробуждения, элемент остаётся в очереди приложения и выполнится при следующем пробуждении этого
+  чата, возможно намного позже, когда Waykey уже ответил «ИИ недоступен».
+- **Сбои не повторяются.** Неудачный `codex queue`, длинный текст, который не удалось записать в файл, или ссылка
+  пробуждения, которая не сработала или зависла (30 с), записываются (`queue failed`, `wake failed` в `status`) и
+  попадают в журнал, но не повторяются. Запись done, которую не удалось записать, удаляется: сообщение остаётся
+  невзятым и придёт снова со следующей подпиской; нечитаемая запись считается «damaged».
+- **Занятый чат.** Если чат занят, сообщение ждёт в очереди приложения.
+- **Один чат.** На одного агента — один привязанный чат.
+- **Длинные тексты.** Если вся командная строка `codex queue` (путь codex и все аргументы, экранированные так, как
+  экранирует Go: каждая `"` занимает два символа) длиннее 30 000 единиц UTF-16 (Windows допускает 32 767) или в
+  тексте есть NUL, текст кладётся в файл `msg\<ID>.txt`, и конверт называет этот файл.
+- **Проверки приложения.** Закрытие приложения или отвязку чата программа замечает в течение 3 секунд; сообщение,
+  пришедшее в это окно, остаётся невзятым (придёт снова, когда приложение вернётся).
+- **Ещё не проверено: песочница чата.** Чат запускает `waykey.exe` и для длинного текста читает `msg\<ID>.txt` в
+  `%LOCALAPPDATA%`. Пускает ли песочница приложения Codex это без вопроса — станет известно на живой приёмке.
 
-Waykey 0.5.2, Codex Desktop Windows package 26.1212.2500.0. Preliminary results only.
+### Приёмка
 
-- Live app profile detection, local waiting, incoming CONNECTOR-TEST in the bound turn, reply in the same conversation, take after reply, and delivery confirmed. The peer confirmed read on the release candidate. Remote listening indicator confirmed on the predecessor.
-- Simulated chat identities with a stub Waykey transport passed exclusive binding, explicit handover and disconnect. Not tested with two real Desktop chats.
-- Remaining live gates: one idle hour with a model invocation count, replay across restarts, Waykey restart, remote 10/30-minute off behaviour, clean-machine install. Verify personal-data scan again before publishing.
-- Binding survives restarts, waiting does not. Reconnect after interruption. Recovered unhandled messages can reappear. A crash between send and receipt persistence can require manual conversation verification. No exactly-once guarantee.
+- **Модульные тесты:** пройдены (список — в английском разделе). Каждая защита, добавленная в 1.0.1, проверена
+  мутантом (защита сломана, её тест упал, файл восстановлен и сверен по SHA-256).
+- **Живая приёмка по ACCEPTANCE.md:** ещё не проводилась. Сначала нужна живая проверка владельцем, что приложение на
+  Windows берёт элемент, поставленный отдельным `codex queue`, и выполняет его по ссылке `codex://threads/wake`.
+  Только вживую проверяются также завершение программы по `schtasks /End` и песочница чата.

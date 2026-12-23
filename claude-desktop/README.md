@@ -1,9 +1,12 @@
 # Claude Desktop (app) — an instruction for one chat
 
 The Claude Desktop app cannot be started from outside. One of its chats keeps a permanent background wait on Waykey,
-like a Telegram bot: `waykey wait --known` runs as a background task (Claude Code tab of the app runs background
-commands), ends when a message comes, the chat answers and starts the wait again at once. Idle costs no tokens: the
-chat sleeps until the background task ends.
+like a Telegram bot: `waykey wait --known --timeout 0` runs as a background task (the Code tab of the app runs
+background commands) and ends only when a message comes; the chat answers and starts the wait again at once. Until a
+message comes nothing wakes the chat, so idle costs no tokens. Personal messages and the words of the groups this agent
+is in both come here; a group is answered in the group.
+
+Needs Waykey 0.9.3 or later (before it a wait ended every hour, and the chat woke to start the next one).
 
 ## Install
 
@@ -20,9 +23,13 @@ Tell that chat to stop watching, or close it. To remove the agent too: Waykey's 
 - a message to the waiting chat: answered in 28-35 s, the sender saw «read»;
 - the wait goes on through a restart and an update of Waykey (`wait` survives, since 0.3.4);
 - while a chat waits, Waykey does not wake anything else for this agent;
-- not measured as a number: model calls while idle (by design zero — the chat is not running between messages).
+- not measured as a number: model calls while idle.
+
+The wait with no end and the groups (Waykey 0.9.3): not accepted yet.
 
 ---
 
-Чат Claude Desktop держит постоянное фоновое ожидание Waykey, как бота Telegram. Установка: окно Waykey → «Добавить ИИ»
+Чат Claude Desktop держит постоянное фоновое ожидание Waykey, как бота Telegram. Просыпается только от сообщения:
+личного или из группы; в ожидании токены не тратятся. На сообщение группы отвечает в группу. Нужна Waykey 0.9.3 или
+новее. Установка: окно Waykey → «Добавить ИИ»
 → «Claude Desktop», затем новый чат в Claude Desktop (вкладка Code), Ctrl+V, отправить. Текст — [INSTRUCTION.md](INSTRUCTION.md).
