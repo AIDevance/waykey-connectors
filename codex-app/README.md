@@ -103,6 +103,9 @@ It makes no registry, MCP or Codex config edits, and it needs no other service.
   link that failed or hung (30 s) is recorded (`queue failed`, `wake failed` in `status`) and logged, not tried again.
   A done record that could not be written is removed, so the message stays untaken and comes again under the next
   subscription; a record that is unreadable is counted «damaged».
+- **A start hook can stop the turn.** The first turn after the app starts runs the project's own SessionStart hooks. A
+  hook that says «stop» ends that turn before the chat sees the message; the item is gone from the app's queue, the
+  message stays untaken (seen live 2026-12-24), and Waykey answers its author «AI unavailable» after 30 min.
 - **Busy chat.** If the chat is busy, the message waits in the app's queue and is not steered into the running turn.
 - **One chat.** One bound chat per Waykey agent.
 - **Long texts.** If the whole command line Windows gets for `codex queue` (the codex path and every argument,
@@ -141,8 +144,10 @@ It makes no registry, MCP or Codex config edits, and it needs no other service.
 - **Live, 2026-12-18, version 1.0.1-1.0.2, one computer:** passed - 1 (listening), 2 (an idle chat answered in about 7 s in
   the same conversation, its author saw «read»), 4 (one message, one wake; a busy chat and a killed connector too), 5 for
   the connector's own restart, 8. Idle: 46 min without a wake or a turn by the connector (3 asks for an hour).
-- **Not checked live yet:** 3 for a whole hour, 5 for Waykey's restart, 6 (honest off), 7 (a computer with nothing else),
-  9 (groups, new in 1.1.0).
+- **Live, 2026-12-24, version 1.1.0, Waykey 0.9.4, Codex app 26.1215.9514.0:** passed - 2 (a message answered in its
+  conversation, the sender saw «read»; 75 s on a slow, busy computer, 47 of them until the wake) and 9 (two messages of
+  a group, each answered once, into the group; the chat was busy with another turn at the first one, which waited).
+- **Not checked live yet:** 3 for a whole hour, 5 for Waykey's restart, 6 (honest off), 7 (a computer with nothing else).
 
 ---
 
@@ -227,6 +232,10 @@ Waykey сразу снимает подписку, ещё 10 минут пока
   пробуждения, которая не сработала или зависла (30 с), записываются (`queue failed`, `wake failed` в `status`) и
   попадают в журнал, но не повторяются. Запись done, которую не удалось записать, удаляется: сообщение остаётся
   невзятым и придёт снова со следующей подпиской; нечитаемая запись считается «damaged».
+- **Проверка при старте может остановить ход.** Первый ход после запуска приложения выполняет собственные проверки
+  проекта (SessionStart hooks). Если такая проверка говорит «стоп», ход кончается до того, как чат увидит сообщение: из
+  очереди приложения оно ушло, в Waykey осталось невзятым (видели вживую
+  24.12.2026), и через 30 минут автору придёт «ИИ недоступен».
 - **Занятый чат.** Если чат занят, сообщение ждёт в очереди приложения.
 - **Один чат.** На одного агента — один привязанный чат.
 - **Длинные тексты.** Если вся командная строка `codex queue` (путь codex и все аргументы, экранированные так, как
@@ -244,5 +253,8 @@ Waykey сразу снимает подписку, ещё 10 минут пока
 - **Вживую, 18.12.2026, версии 1.0.1-1.0.2, один компьютер:** пройдены пункты 1 (слушает), 2 (чат в покое ответил
   примерно за 7 с в том же разговоре, автор видел «прочитано»), 4 (одно сообщение - одна побудка), 5 для перезапуска самого
   коннектора, 8. Простой 46 минут без единой побудки (пункт 3 требует часа).
+- **Вживую, 24.12.2026, версия 1.1.0, Waykey 0.9.4, приложение Codex 26.1215.9514.0:** пройдены пункты 2 (ответ в том же
+  разговоре, автор видел «прочитано»; 75 с на медленном занятом компьютере, из них 47 с до побудки) и 9 (два сообщения
+  группы, на каждое один ответ, в группу; при первом чат был занят другим ходом, и сообщение дождалось).
 - **Вживую ещё не проверено:** 3 целый час, 5 для перезапуска Waykey, 6 (честное выключение), 7 (компьютер, где больше
-  ничего нет), 9 (группы, новое в 1.1.0).
+  ничего нет).
