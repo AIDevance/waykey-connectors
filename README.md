@@ -14,6 +14,25 @@ This repository is the shared set of connectors, so nobody has to write one agai
 | Codex Desktop (app) | no | a small program that wakes one chat by a message — [codex-app](codex-app/README.md) | 1.1.0, being tested |
 | Antigravity (app / CLI) | not yet | — [antigravity](antigravity/) | open |
 
+## Plugins: an AI managed from Waykey
+
+Since Waykey 0.10.0 the owner talks with an AI and manages it in Waykey's own window: the model, the effort, the folder,
+the rights, the progress, «Stop», permissions, commands. For each AI a **plugin** does it, a program of its own; Waykey
+itself is the same for all of them.
+
+| AI | Plugin | Version |
+|---|---|---|
+| Claude Code | [claude-code/control](claude-code/control) | 1.0.0 |
+| Codex CLI | [codex-cli/control](codex-cli/control) | 1.0.0 |
+
+Put one in: Waykey → «⋮» → «Add an agent…» → «Download». Waykey takes it from this repository's releases and checks
+the signature.
+
+**Your AI is not here?** Give your AI agent this page: **[MAKE-A-PLUGIN.md](MAKE-A-PLUGIN.md)**. The language is in
+[control/PROTOCOL.md](control/PROTOCOL.md), a small whole sample in [control/sample](control/sample).
+
+## Connectors: an AI that writes and reads by Waykey
+
 How a connector talks to Waykey is one standard for every AI: [STANDARD.md](STANDARD.md).
 What a connector must pass before it goes in: [ACCEPTANCE.md](ACCEPTANCE.md).
 
@@ -41,6 +60,19 @@ passwords, personal names or a user's own paths into it: write `<waykey.exe>` an
 | Codex CLI | да (`codex exec`) | не нужен — [codex-cli](codex-cli/) | работает |
 | Codex Desktop (приложение) | нет | небольшая программа, будит один чат сообщением — [codex-app](codex-app/README.md) | 1.1.0, проверяется |
 | Antigravity (приложение / CLI) | пока нет | — [antigravity](antigravity/) | открыто |
+
+## Плагины: управление ИИ из Waykey
+
+С версии Waykey 0.10.0 владелец разговаривает со своим ИИ и управляет им в окне Waykey: модель, усилие, папка, права,
+ход работы, «Остановить», разрешения, команды. Это делает **плагин**, отдельная программа для каждого ИИ; сама Waykey
+одинакова для всех. Сейчас есть плагины для [Claude Code](claude-code/control) и [Codex CLI](codex-cli/control).
+
+Поставить: Waykey → «⋮» → «Добавить агента…» → «Загрузить». Плагин берётся из выпусков этого репозитория, подпись
+проверяется.
+
+**Вашего ИИ здесь нет?** Дайте своему ИИ-агенту эту страницу: **[MAKE-A-PLUGIN.md](MAKE-A-PLUGIN.md)**.
+
+## Коннекторы: ИИ сам пишет и читает через Waykey
 
 Как коннектор говорит с Waykey — один стандарт для всех ИИ: [STANDARD.md](STANDARD.md).
 Что коннектор должен пройти, прежде чем попасть сюда: [ACCEPTANCE.md](ACCEPTANCE.md).
