@@ -23,7 +23,7 @@ func TestMain(m *testing.M) {
 
 func standin() {
 	out := func(f string, a ...any) { fmt.Printf(f+"\n", a...) }
-	thread, turn, n := "th-1", "", 0
+	thread, turn, n, runs := "th-1", "", 0, ""
 	item := func(when, body string) {
 		out(`{"method":"item/%s","params":{"threadId":"%s","turnId":"%s","item":%s}}`, when, thread, turn, body)
 	}
@@ -102,11 +102,18 @@ func standin() {
 			}
 			out(`{"id":%s,"result":{}}`, m.ID)
 			over("interrupted", "null")
-		case "thread/backgroundTerminals/terminate":
-			if p.Process == "old" {
+		case "thread/backgroundTerminals/list":
+			if runs == "old" {
 				out(`{"id":%s,"error":{"code":-32600,"message":"unknown method"}}`, m.ID)
 				continue
 			}
+			out(`{"id":%s,"result":{"data":[%s],"nextCursor":null}}`, m.ID, runs)
+			if strings.Contains(runs, `"p2"`) { // it ends by itself, after its turn
+				runs = ""
+				item("completed", `{"type":"commandExecution","id":"p2","command":"serve","status":"completed","exitCode":0}`)
+			}
+		case "thread/backgroundTerminals/terminate":
+			runs = ""
 			out(`{"id":%s,"result":{"terminated":true}}`, m.ID)
 			item("completed", fmt.Sprintf(`{"type":"agentMessage","id":"m","text":"ended %s"}`, p.Process)) // the turn is over: said only while it is not
 			item("completed", `{"type":"commandExecution","id":"p1","command":"serve","status":"failed"}`)
@@ -123,15 +130,14 @@ func standin() {
 			switch text {
 			case "hold", "slow":
 			case "serve", "serve old": // a command that outlives its turn
-				id := "77"
-				if text == "serve old" {
-					id = "old"
+				if runs = `{"itemId":"p1","processId":"77"}`; text == "serve old" {
+					runs = "old"
 				}
-				item("started", fmt.Sprintf(`{"type":"commandExecution","id":"p1","command":"serve","processId":"%s"}`, id))
+				item("started", `{"type":"commandExecution","id":"p1","command":"serve","processId":null}`) // told before it runs: no number yet
 			case "leave":
-				item("started", `{"type":"commandExecution","id":"p2","command":"serve","processId":"78"}`)
+				runs = `{"itemId":"p2","processId":"78"}`
+				item("started", `{"type":"commandExecution","id":"p2","command":"serve","processId":null}`)
 				over("completed", "null")
-				item("completed", `{"type":"commandExecution","id":"p2","command":"serve","status":"completed","exitCode":0}`)
 			case "run":
 				item("started", `{"type":"commandExecution","id":"e1","command":"\"C:\\\\W\\\\powershell.exe\" -Command 'npm test'","commandActions":[{"type":"unknown","command":"npm test"}],"status":"inProgress"}`)
 				out(`{"id":0,"method":"item/commandExecution/requestApproval","params":{"threadId":"%s","turnId":"%s","itemId":"e1","command":"\"C:\\\\W\\\\powershell.exe\" -Command 'npm test'","commandActions":[{"type":"unknown","command":"npm test"}],"reason":"needs the net"}}`, thread, turn)

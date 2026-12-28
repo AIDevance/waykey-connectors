@@ -59,7 +59,8 @@ type run struct {
 	stopping bool
 	early    bool // stopped before its turn began
 	asks     map[string]*asked
-	procs    map[string]string // the commands that run, by their item: Codex's number of the process
+	procs    map[string]bool // the commands left running in the background, by their item
+	told     int             // how many of them Waykey knows of
 	spent    tokens
 	last     tokens
 	window   int64
@@ -106,7 +107,7 @@ func (c *codex) Open(o control.To, say func(control.From)) (control.Talk, error)
 func (t *talk) start() error {
 	cmd := exec.Command(t.c.exe, args...)
 	cmd.Dir = t.folder
-	r := &run{replies: map[string]func(line){}, asks: map[string]*asked{}, procs: map[string]string{}}
+	r := &run{replies: map[string]func(line){}, asks: map[string]*asked{}}
 	t.say(control.From{T: control.Chat, State: control.Starting})
 	t.gone.Add(1)
 	p, err := proc.Start(cmd, func(b []byte) { t.line(r, b) }, func(err error) { t.ended(r, err); t.gone.Done() })
@@ -280,7 +281,7 @@ func (t *talk) give(r *run, o order) {
 		t.turns(r, "")
 		if len(r.procs) > 0 { // nobody would see them any more
 			t.ask(r, "thread/backgroundTerminals/clean", map[string]any{"threadId": t.thread}, nil)
-			r.procs = map[string]string{}
+			r.procs = nil
 		}
 		t.thread, r.ready, r.fresh = "", false, true
 		t.begin(r)
@@ -371,35 +372,66 @@ func (t *talk) halt(r *run) {
 	})
 }
 
-// sweep - Codex ends a stopped turn and leaves its commands running (measured with 0.157.0, 29.12): those of this turn are
-// ended too, then done (t.mu held). An older Codex that cannot is ended itself with all it started; the thread stays.
+// sweep - before a turn that left its commands unfinished is told as over (t.mu held). Which of them really run Codex knows
+// by its list alone: a command that waited for a permission is told before it has a process. Codex ends a stopped turn and
+// leaves its commands running (measured with 0.157.0, 29.12): they are ended here; the ones of a turn that ended by itself
+// go on. An older Codex that cannot is ended itself with all it started; the thread stays.
 func (t *talk) sweep(r *run, done func()) {
-	w, left := r.turn, 0
-	for id := range w.acts {
-		n := r.procs[id]
-		if n == "" {
-			continue
+	w, open := r.turn, false
+	for _, a := range w.acts {
+		open = open || a.Kind == control.Run || a.Kind == control.Read || a.Kind == control.Search // a command is one of these
+	}
+	if !open {
+		done()
+		return
+	}
+	t.ask(r, "thread/backgroundTerminals/list", map[string]any{"threadId": t.thread}, func(m line) {
+		if r.turn != w {
+			return
 		}
-		left++
-		t.ask(r, "thread/backgroundTerminals/terminate", map[string]any{"threadId": t.thread, "processId": n}, func(m line) {
-			if m.Error != nil {
+		if m.Error != nil {
+			if r.stopping {
 				r.p.Kill()
-				return
-			}
-			delete(r.procs, id)
-			if left--; left == 0 && r.turn == w {
+			} else {
 				done()
 			}
-		})
-	}
-	if left == 0 {
-		done()
-	}
+			return
+		}
+		var l struct {
+			Data []struct {
+				Item    string `json:"itemId"`
+				Process string `json:"processId"`
+			} `json:"data"`
+		}
+		_ = json.Unmarshal(m.Result, &l)
+		r.procs = map[string]bool{}
+		left := 0
+		for _, x := range l.Data {
+			if _, its := w.acts[x.Item]; !its || !r.stopping {
+				r.procs[x.Item] = true
+				continue
+			}
+			left++
+			t.ask(r, "thread/backgroundTerminals/terminate", map[string]any{"threadId": t.thread, "processId": x.Process}, func(m line) {
+				if m.Error != nil {
+					r.p.Kill()
+				} else if left--; left == 0 && r.turn == w {
+					done()
+				}
+			})
+		}
+		if left == 0 {
+			done()
+		}
+	})
 }
 
 // busy - what goes on in the background is told (t.mu held).
 func (t *talk) busy(r *run) {
-	t.say(control.From{T: control.Chat, State: control.Ready, Resume: t.thread, Busy: len(r.procs)})
+	if r.told != len(r.procs) {
+		r.told = len(r.procs)
+		t.say(control.From{T: control.Chat, State: control.Ready, Resume: t.thread, Busy: r.told})
+	}
 }
 
 func (t *talk) Close() {
@@ -428,7 +460,7 @@ func (t *talk) ended(r *run, err error) {
 			why += " (" + err.Error() + ")"
 		}
 	}
-	r.procs = nil // gone with it
+	r.procs, r.told = nil, 0 // gone with it
 	how := control.Broken
 	if r.stopping {
 		how, why = control.Stopped, ""
@@ -459,7 +491,7 @@ func (t *talk) finish(r *run, f control.From) {
 	}
 	for id, a := range w.acts {
 		a.State = control.Failed
-		if r.procs[id] != "" && f.How == control.Finished {
+		if r.procs[id] && f.How == control.Finished {
 			a.State, a.Title = control.OK, a.Title+t.c.t(" · работает дальше в фоне", " · goes on in the background")
 		}
 		t.say(a)
@@ -470,9 +502,7 @@ func (t *talk) finish(r *run, f control.From) {
 	}
 	r.turn, r.id, r.stopping = nil, "", false
 	t.say(f)
-	if len(r.procs) > 0 { // a command that goes on after the turn: Codex left it on purpose
-		t.busy(r)
-	}
+	t.busy(r)
 }
 
 // called - a model as its list names it.

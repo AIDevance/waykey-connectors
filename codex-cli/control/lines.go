@@ -25,7 +25,6 @@ type item struct {
 		Query   string `json:"query"`
 	} `json:"commandActions"`
 	Exit    *int     `json:"exitCode"`
-	Process string   `json:"processId"`
 	Status  string   `json:"status"`
 	Summary []string `json:"summary"`
 	Changes []struct {
@@ -117,11 +116,7 @@ func (t *talk) line(r *run, b []byte) {
 		if r.turn == nil { // one at a time in a thread. A review begins under one id and ends under another (0.157.0)
 			return
 		}
-		if r.stopping {
-			t.sweep(r, func() { t.over(r, e) })
-			return
-		}
-		t.over(r, e)
+		t.sweep(r, func() { t.over(r, e) })
 	}
 }
 
@@ -148,13 +143,10 @@ func (t *talk) over(r *run, e event) {
 
 func (t *talk) item(r *run, i item, done bool) {
 	w := r.turn
-	if i.Type == "commandExecution" {
-		if _, runs := r.procs[i.ID]; done && runs {
-			if delete(r.procs, i.ID); w == nil {
-				t.busy(r)
-			}
-		} else if !done && i.Process != "" {
-			r.procs[i.ID] = i.Process
+	if done && r.procs[i.ID] {
+		delete(r.procs, i.ID)
+		if w == nil {
+			t.busy(r)
 		}
 	}
 	if w == nil {

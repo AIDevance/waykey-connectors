@@ -63,22 +63,37 @@ func TestLive(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(dir, "a.txt")); strings.TrimSpace(string(b)) != "hi" {
 		t.Fatalf("a.txt: %q", b)
 	}
-	talk.Set("", "", "auto")
-	if f := until("the change", is(control.Done)); f.Why != "" {
-		t.Error("rights: ", f.Why)
-	}
-	talk.Order(control.NewID(), "", "Run this command and wait for it: ping -n 40 127.0.0.1")
-	until("the command", func(f control.From) bool {
-		return f.T == control.Act && f.State == control.Going && f.Kind == control.Run
-	})
-	time.Sleep(3 * time.Second) // the command really runs by now
-	talk.Stop()
-	if f := until("the stop", is(control.End)); f.How != control.Stopped {
-		t.Error("stopped: ", f)
-	}
-	time.Sleep(time.Second)
-	if out, _ := exec.Command("tasklist", "/FI", "IMAGENAME eq ping.exe", "/NH").CombinedOutput(); strings.Contains(strings.ToLower(string(out)), "ping.exe") {
-		t.Errorf("stopped, but its command runs on:\n%s", out)
+	for _, rights := range []string{"ask", "auto"} { // a command that waited for its permission is told otherwise by Codex
+		talk.Set("", "", rights)
+		if f := until("the change", is(control.Done)); f.Why != "" {
+			t.Error("rights: ", f.Why)
+		}
+		talk.Order(control.NewID(), "", "Run this command and wait for it: ping -n 40 127.0.0.1")
+		if rights == "ask" {
+			talk.Answer(until("the permission", is(control.Ask)).ID, "allow", "")
+		} else {
+			until("the command", func(f control.From) bool {
+				return f.T == control.Act && f.State == control.Going && f.Kind == control.Run
+			})
+		}
+		pings := func() int {
+			out, _ := exec.Command("tasklist", "/FI", "IMAGENAME eq ping.exe", "/NH").CombinedOutput()
+			return strings.Count(strings.ToLower(string(out)), "ping.exe")
+		}
+		for n := 0; n < 20 && pings() == 0; n++ {
+			time.Sleep(500 * time.Millisecond)
+		}
+		if pings() == 0 {
+			t.Error(rights, ": the command does not run")
+		}
+		talk.Stop()
+		if f := until("the stop", is(control.End)); f.How != control.Stopped {
+			t.Error("stopped: ", f)
+		}
+		time.Sleep(time.Second)
+		if n := pings(); n != 0 {
+			t.Error(rights, ": stopped, but its command runs on")
+		}
 	}
 	at := time.Now()
 	talk.Close()
