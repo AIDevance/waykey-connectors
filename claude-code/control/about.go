@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -79,8 +78,8 @@ func (c *claude) About(lang string, say func(control.From)) {
 		say(c.about(catalogue{}, c.t("Claude Code на этом компьютере не найден", "Claude Code is not found on this computer")))
 		return
 	}
-	mark := stamp(c.exe)
-	k := kept()
+	mark, k := control.Stamp(version, c.exe), catalogue{}
+	control.Kept("claude-code", &k)
 	if len(k.Models) == 0 {
 		k.Models, k.Signed = always, true
 	}
@@ -89,7 +88,7 @@ func (c *claude) About(lang string, say func(control.From)) {
 		go func() {
 			if n, err := ask(c.exe); err == nil {
 				n.Exe = mark
-				keep(n)
+				control.Keep("claude-code", n)
 				say(c.about(n, c.unsigned(n)))
 			}
 		}()
@@ -119,44 +118,6 @@ func (c *claude) about(k catalogue, why string) control.From {
 
 // modes - the block's rights as the program's permission modes.
 var modes = map[string]string{"": "auto", "auto": "auto", "edit": "acceptEdits", "ask": "default"}
-
-func stamp(p string) string {
-	fi, err := os.Stat(p)
-	if err != nil {
-		return ""
-	}
-	return fmt.Sprintf("%s %d %d", version, fi.Size(), fi.ModTime().Unix())
-}
-
-func keepAt() string {
-	d, err := os.UserCacheDir()
-	if v := os.Getenv("WAYKEY_CONTROL_DATA"); v != "" {
-		d, err = v, nil
-	}
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(d, "AIDevance", "agent-control", "claude-code.json")
-}
-
-func kept() (k catalogue) {
-	b, err := os.ReadFile(keepAt())
-	if err != nil || json.Unmarshal(b, &k) != nil {
-		return catalogue{}
-	}
-	return k
-}
-
-func keep(k catalogue) {
-	p := keepAt()
-	b, err := json.Marshal(k)
-	if p == "" || err != nil || os.MkdirAll(filepath.Dir(p), 0o700) != nil {
-		return
-	}
-	if os.WriteFile(p+".new", b, 0o600) == nil {
-		_ = os.Rename(p+".new", p)
-	}
-}
 
 // told - the program's answer to «initialize», the part this block reads. The rest holds the account: never logged.
 type told struct {
@@ -251,11 +212,4 @@ func environ(base []string) []string {
 		out = append(out, kv)
 	}
 	return out
-}
-
-func newID() string {
-	var b [16]byte
-	_, _ = rand.Read(b[:])
-	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
 }

@@ -50,7 +50,7 @@ func TestLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	talk.Order(newID(), "", "Remember the word kingfisher. Write the word hi into a.txt with the Write tool. Then answer with one word: done")
+	talk.Order(control.NewID(), "", "Remember the word kingfisher. Write the word hi into a.txt with the Write tool. Then answer with one word: done")
 	talk.Answer(until("a permission", is(control.Ask)).ID, "allow", "")
 	if f := until("the end", is(control.End)); f.How != control.Finished {
 		t.Fatal(f)
@@ -62,7 +62,7 @@ func TestLive(t *testing.T) {
 	if f := until("the change", is(control.Done)); f.Why != "" {
 		t.Error("rights: ", f.Why)
 	}
-	talk.Order(newID(), "", "Run this command with the Bash tool and wait for it: ping -n 40 127.0.0.1")
+	talk.Order(control.NewID(), "", "Run this command with the Bash tool and wait for it: ping -n 40 127.0.0.1")
 	until("the command", func(f control.From) bool { return f.T == control.Act && f.State == control.Going })
 	time.Sleep(3 * time.Second) // the command really runs by now
 	talk.Stop()
@@ -78,7 +78,7 @@ func TestLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer talk.Close()
-	talk.Order(newID(), "", "Which word did I ask you to remember? Answer with that word only.")
+	talk.Order(control.NewID(), "", "Which word did I ask you to remember? Answer with that word only.")
 	if f := until("the word", is(control.End)); !strings.Contains(strings.ToLower(f.Text), "kingfisher") {
 		t.Fatal("the conversation was forgotten: ", f, resume)
 	}

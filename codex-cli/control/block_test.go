@@ -1,0 +1,383 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AIDevance/waykey-connectors/control"
+)
+
+// The stand-in: this test binary as «codex app-server», its lines as the real 0.157.0 said them on 29.12. A real program
+// over real pipes, so real time; it answers at once.
+func TestMain(m *testing.M) {
+	if os.Getenv("STANDIN") == "" {
+		os.Exit(m.Run())
+	}
+	standin()
+}
+
+func standin() {
+	out := func(f string, a ...any) { fmt.Printf(f+"\n", a...) }
+	thread, turn, n := "th-1", "", 0
+	item := func(when, body string) {
+		out(`{"method":"item/%s","params":{"threadId":"%s","turnId":"%s","item":%s}}`, when, thread, turn, body)
+	}
+	over := func(status, e string) {
+		out(`{"method":"turn/completed","params":{"threadId":"%s","turn":{"id":"%s","status":"%s","error":%s}}}`, thread, turn, status, e)
+	}
+	begin := func(id json.RawMessage) {
+		n++
+		turn = fmt.Sprint("tu-", n)
+		out(`{"id":%s,"result":{"turn":{"id":"%s"}}}`, id, turn)
+		out(`{"method":"turn/started","params":{"threadId":"%s","turn":{"id":"%s","status":"inProgress"}}}`, thread, turn)
+	}
+	sc := bufio.NewScanner(os.Stdin)
+	sc.Buffer(nil, 4<<20)
+	for sc.Scan() {
+		var m struct {
+			line
+			Params struct {
+				Thread   string `json:"threadId"`
+				Client   string `json:"clientUserMessageId"`
+				Model    string `json:"model"`
+				Effort   string `json:"effort"`
+				Approval string `json:"approvalPolicy"`
+				Input    []struct{ Text string }
+			} `json:"params"`
+		}
+		_ = json.Unmarshal(sc.Bytes(), &m)
+		fmt.Fprintln(os.Stderr) // its error output is not its answer
+		switch p := m.Params; m.Method {
+		case "initialize":
+			out(`{"id":%s,"result":{"userAgent":"waykey/0.157.0 (Windows)"}}`, m.ID)
+		case "account/read":
+			out(`{"id":%s,"result":{"account":{"type":"chatgpt","email":"x"},"requiresOpenaiAuth":true}}`, m.ID)
+		case "model/list":
+			out(`{"id":%s,"result":{"data":[{"id":"gpt-6-luna","displayName":"GPT-6-Luna","description":"fast","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}]},{"id":"x","displayName":"X","hidden":true}]}}`, m.ID)
+		case "config/read":
+			out(`{"id":%s,"result":{"config":{"model":"own-model","model_reasoning_effort":"high"}}}`, m.ID)
+		case "thread/resume":
+			if p.Thread == "gone" {
+				out(`{"id":%s,"error":{"code":-32600,"message":"no rollout found for thread id gone"}}`, m.ID)
+				continue
+			}
+			thread = p.Thread
+			out(`{"id":%s,"result":{"thread":{"id":"%s"}}}`, m.ID, thread)
+			out(`{"method":"thread/tokenUsage/updated","params":{"threadId":"%s","turnId":"old","tokenUsage":{"total":{"inputTokens":1000,"cachedInputTokens":400,"outputTokens":50},"last":{"totalTokens":60000},"modelContextWindow":200000}}}`, thread)
+		case "thread/start":
+			if n > 0 {
+				thread = "th-2"
+			}
+			out(`{"id":%s,"result":{"thread":{"id":"%s"}}}`, m.ID, thread)
+		case "account/rateLimits/read":
+			out(`{"id":%s,"result":{"rateLimits":{"primary":{"usedPercent":7,"windowDurationMins":300},"secondary":{"usedPercent":31,"windowDurationMins":10080}}}}`, m.ID)
+		case "thread/compact/start":
+			out(`{"id":%s,"result":{}}`, m.ID)
+			begin(json.RawMessage("null"))
+			item("started", `{"type":"contextCompaction","id":"c"}`)
+			item("completed", `{"type":"contextCompaction","id":"c"}`)
+			over("completed", "null")
+		case "turn/interrupt":
+			out(`{"id":%s,"result":{}}`, m.ID)
+			over("interrupted", "null")
+		case "turn/start":
+			text := p.Input[0].Text
+			if text == "refuse" {
+				out(`{"id":%s,"error":{"code":-32600,"message":"model none does not exist"}}`, m.ID)
+				continue
+			}
+			begin(m.ID)
+			item("started", fmt.Sprintf(`{"type":"userMessage","id":"u","clientId":"%s"}`, p.Client))
+			item("completed", `{"type":"userMessage","id":"u"}`)
+			out(`{"method":"item/started","params":{"threadId":"helper","turnId":"h","item":{"type":"commandExecution","id":"z","command":"not ours"}}}`)
+			switch text {
+			case "hold", "slow":
+			case "run":
+				item("started", `{"type":"commandExecution","id":"e1","command":"\"C:\\\\W\\\\powershell.exe\" -Command 'npm test'","commandActions":[{"type":"unknown","command":"npm test"}],"status":"inProgress"}`)
+				out(`{"id":0,"method":"item/commandExecution/requestApproval","params":{"threadId":"%s","turnId":"%s","itemId":"e1","command":"\"C:\\\\W\\\\powershell.exe\" -Command 'npm test'","commandActions":[{"type":"unknown","command":"npm test"}],"reason":"needs the net"}}`, thread, turn)
+			case "edit":
+				item("started", `{"type":"fileChange","id":"f1","status":"inProgress","changes":[{"path":"a.txt","diff":"+hi","kind":{"type":"add"}}]}`)
+				out(`{"id":1,"method":"item/fileChange/requestApproval","params":{"threadId":"%s","turnId":"%s","itemId":"f1"}}`, thread, turn)
+			case "ask":
+				out(`{"id":2,"method":"item/tool/requestUserInput","params":{"threadId":"%s","turnId":"%s","itemId":"q","isBlocking":true,"questions":[{"id":"q1","question":"Tea?","options":[{"label":"Yes","description":"hot"}]},{"id":"q2","question":"Sugar?","options":[]}]}}`, thread, turn)
+			case "unknown":
+				out(`{"id":3,"method":"item/tool/call","params":{}}`)
+			case "limit":
+				over("failed", `{"message":"You have hit your usage limit.","codexErrorInfo":"usageLimitExceeded"}`)
+			case "crash":
+				fmt.Fprintln(os.Stderr, "out of memory")
+				os.Exit(3)
+			default:
+				item("completed", `{"type":"reasoning","id":"r1","summary":["**Looking at the folder**\n\nlong thoughts"]}`)
+				item("completed", `{"type":"commandExecution","id":"e2","command":"cat x","commandActions":[{"type":"read","name":"x.go"}],"status":"completed","exitCode":0}`)
+				out(`{"method":"thread/tokenUsage/updated","params":{"threadId":"%s","turnId":"%s","tokenUsage":{"total":{"inputTokens":3000,"cachedInputTokens":1400,"outputTokens":90},"last":{"totalTokens":60000},"modelContextWindow":200000}}}`, thread, turn)
+				item("completed", fmt.Sprintf(`{"type":"agentMessage","id":"m","text":"%s %s %s"}`, p.Model, p.Effort, p.Approval))
+				over("completed", "null")
+			}
+		case "": // an answer to what was asked
+			switch string(m.ID) {
+			case "0", "1":
+				kind := `"type":"commandExecution","id":"e1","command":"npm test"`
+				if string(m.ID) == "1" {
+					kind = `"type":"fileChange","id":"f1","changes":[{"path":"a.txt"}]`
+				}
+				status := "completed"
+				if strings.Contains(string(m.Result), "decline") {
+					status = "declined"
+				}
+				out(`{"method":"serverRequest/resolved","params":{"threadId":"%s","requestId":%s}}`, thread, m.ID)
+				item("completed", fmt.Sprintf(`{%s,"status":"%s"}`, kind, status))
+				over("completed", "null")
+			default:
+				b, _ := json.Marshal(string(m.Result))
+				if m.Error != nil {
+					b, _ = json.Marshal(m.Error.Message)
+				}
+				item("completed", fmt.Sprintf(`{"type":"agentMessage","id":"m","text":%s}`, b))
+				over("completed", "null")
+			}
+		}
+	}
+}
+
+type bench struct {
+	*testing.T
+	talk control.Talk
+	said chan control.From
+}
+
+func open(t *testing.T, o control.To) *bench {
+	t.Setenv("STANDIN", "1")
+	t.Setenv("WAYKEY_CONTROL_DATA", t.TempDir())
+	control.Keep(block, catalogue{Models: []control.Model{{Name: control.Name{ID: "gpt-6-luna", Name: "GPT-6-Luna"}}}})
+	exe, _ := os.Executable()
+	b := &bench{T: t, said: make(chan control.From, 200)}
+	if o.Folder == "" {
+		o.Folder = t.TempDir()
+	}
+	k, err := (&codex{exe: exe}).Open(o, func(f control.From) { b.said <- f })
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.talk = k
+	t.Cleanup(k.Close)
+	b.want("chat starting")
+	return b
+}
+
+func (b *bench) want(what string) control.From {
+	b.Helper()
+	select {
+	case f := <-b.said:
+		got := f.T
+		for _, s := range []string{f.State, f.How, f.Kind} {
+			if s != "" {
+				got += " " + s
+			}
+		}
+		if got != what {
+			b.Fatalf("«%s» %+v, wanted «%s»", got, f, what)
+		}
+		return f
+	case <-time.After(30 * time.Second):
+		b.Fatal("nothing said, wanted ", what)
+	}
+	panic("")
+}
+
+func TestATurn(t *testing.T) {
+	b := open(t, control.To{Resume: "th-9", Rights: "ask"})
+	b.talk.Order("u1", "", "hello") // before it is ready
+	if f := b.want("chat ready"); f.Resume != "th-9" {
+		t.Fatal(f)
+	}
+	b.want("begin")
+	if f := b.want("taken"); f.ID != "u1" {
+		t.Fatal(f)
+	}
+	if f := b.want("act ok think"); f.Title != "Looking at the folder" {
+		t.Fatal(f)
+	}
+	if f := b.want("act ok read"); f.Title != "x.go" {
+		t.Fatal(f)
+	}
+	if f := b.want("say"); f.Text != "own-model high untrusted" { // «its own choice» is the owner's settings, by name
+		t.Fatal(f)
+	}
+	f := b.want("end finished")
+	if f.ID != "u1" || f.Text != "own-model high untrusted" || *f.Tokens != (control.Tokens{In: 1000, Out: 40, Cache: 1000}) {
+		t.Fatalf("%+v %+v", f, f.Tokens)
+	}
+	b.talk.Set("gpt-6-luna", "", "auto")
+	b.want("done")
+	b.talk.Order("u2", "", "again")
+	if f := b.want("begin"); f.Model != "GPT-6-Luna" {
+		t.Fatal(f)
+	}
+	b.want("taken")
+	b.want("act ok think")
+	b.want("act ok read")
+	if f := b.want("say"); f.Text != "gpt-6-luna  on-request" { // not the effort of another model
+		t.Fatal(f)
+	}
+	b.want("end finished")
+	b.talk.Set("", "", "none")
+	if f := b.want("done"); f.Why == "" {
+		t.Fatal("rights it does not have are taken")
+	}
+}
+
+func TestQuestions(t *testing.T) {
+	b := open(t, control.To{})
+	b.want("chat ready")
+	for _, c := range []struct{ text, kind, title, option, end string }{{"run", "run", "npm test", "allow", "ok"}, {"run", "run", "npm test", "deny", "refused"},
+		{"edit", "edit", "a.txt", "chat", "ok"}} {
+		b.talk.Order("u", "", c.text)
+		b.want("begin")
+		b.want("taken")
+		b.want("act going " + c.kind)
+		f := b.want("ask permission")
+		if f.Title != c.title || f.What != c.kind || len(f.Options) != 3 {
+			t.Fatalf("%+v", f)
+		}
+		b.talk.Answer(f.ID, c.option, "")
+		b.want("act " + c.end + " " + c.kind)
+		b.want("end finished")
+	}
+	b.talk.Order("u", "", "ask")
+	b.want("begin")
+	b.want("taken")
+	f := b.want("ask choice")
+	b.talk.Answer(f.ID, "Yes", "")
+	f = b.want("ask choice")
+	if f.Title != "Sugar?" {
+		t.Fatal(f)
+	}
+	b.talk.Answer(f.ID, "", "two")
+	if f = b.want("say"); f.Text != `{"answers":{"q1":{"answers":["Yes"]},"q2":{"answers":["two"]}}}` {
+		t.Fatal(f.Text)
+	}
+	b.want("end finished")
+	b.talk.Order("u", "", "unknown") // a request of a newer Codex is refused, not left hanging
+	b.want("begin")
+	b.want("taken")
+	b.want("say")
+	b.want("end finished")
+}
+
+func TestStop(t *testing.T) {
+	b := open(t, control.To{})
+	b.talk.Order("u0", "", "slow")
+	b.talk.Stop() // not given yet
+	b.want("end stopped")
+	b.want("chat ready")
+	b.talk.Order("u1", "", "slow")
+	b.talk.Stop() // given, not begun: not lost
+	b.want("begin")
+	for f := range b.said {
+		if f.T == control.End {
+			if f.How != control.Stopped || f.ID != "u1" {
+				t.Fatal(f)
+			}
+			break
+		}
+	}
+	b.talk.Order("u2", "", "slow")
+	b.want("begin")
+	b.want("taken")
+	b.talk.Stop()
+	b.want("end stopped")
+}
+
+func TestItFalls(t *testing.T) {
+	b := open(t, control.To{})
+	b.want("chat ready")
+	b.talk.Order("u1", "", "limit")
+	b.want("begin")
+	b.want("taken")
+	if f := b.want("end limit"); !strings.Contains(f.Why, "usage limit") {
+		t.Fatal(f)
+	}
+	b.talk.Order("u2", "", "refuse")
+	b.want("begin")
+	if f := b.want("end broken"); !strings.Contains(f.Why, "does not exist") {
+		t.Fatal(f)
+	}
+	b.talk.Order("u3", "", "crash")
+	b.want("begin")
+	b.want("taken")
+	if f := b.want("end broken"); !strings.Contains(f.Why, "out of memory") {
+		t.Fatal(f)
+	}
+	if f := b.want("chat closed"); f.Resume != "th-1" {
+		t.Fatal(f)
+	}
+	b.talk.Order("u4", "", "on") // started again by itself, the same thread
+	b.want("chat starting")
+	if f := b.want("chat ready"); f.Resume != "th-1" {
+		t.Fatal(f)
+	}
+	b.want("begin")
+	l := open(t, control.To{Resume: "gone"})
+	l.want("chat lost")
+}
+
+func TestCommands(t *testing.T) {
+	b := open(t, control.To{Resume: "th-9"})
+	b.want("chat ready")
+	b.talk.Order("c1", "context", "")
+	b.want("begin")
+	b.want("taken")
+	if f := b.want("end finished"); f.Text != "The conversation is 30% full: 60k of 200k tokens\nThe limit of 5 hours: 7% used\nThe limit of 7 days: 31% used" {
+		t.Fatal(f.Text)
+	}
+	b.talk.Order("c2", "compact", "")
+	b.want("begin")
+	b.want("taken")
+	b.want("act going tool")
+	b.want("act ok tool")
+	b.want("end finished")
+	b.talk.Order("c3", "clear", "")
+	b.want("begin")
+	b.want("taken")
+	b.want("end finished")
+	if f := b.want("chat ready"); f.Resume != "th-2" {
+		t.Fatal(f)
+	}
+	b.talk.Order("c4", "dance", "")
+	b.want("begin")
+	b.want("taken")
+	b.want("end broken")
+}
+
+func TestAbout(t *testing.T) {
+	t.Setenv("STANDIN", "1")
+	t.Setenv("WAYKEY_CONTROL_DATA", t.TempDir())
+	exe, _ := os.Executable()
+	said := make(chan control.From, 4)
+	(&codex{exe: exe}).About("ru", func(f control.From) { said <- f })
+	if f := <-said; !f.Ready || len(f.Models) != 0 || f.Rights[1].Name != "спрашивать" {
+		t.Fatalf("%+v", f)
+	}
+	if f := <-said; !f.Ready || f.AIVer != "0.157.0" || len(f.Models) != 1 || len(f.Models[0].Efforts) != 2 {
+		t.Fatalf("%+v", f)
+	}
+	(&codex{}).About("en", func(f control.From) { said <- f })
+	if f := <-said; f.Ready || f.Why == "" {
+		t.Fatalf("%+v", f)
+	}
+}
+
+func TestBareCommands(t *testing.T) {
+	for in, want := range map[string]string{`"C:\W\powershell.exe" -Command 'dir'`: "dir", `bash -lc "ls -la"`: "ls -la", "go test -count=1 ./...": "go test -count=1 ./...",
+		`sh -c 'a "b"'`: `a "b"`} {
+		if got := bare(in); got != want {
+			t.Errorf("«%s» is «%s», wanted «%s»", in, got, want)
+		}
+	}
+}

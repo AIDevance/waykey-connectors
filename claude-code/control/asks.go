@@ -100,7 +100,7 @@ func (t *talk) next(r *run, a *asked) {
 		if _, ok := a.answers[q.Question]; ok {
 			continue
 		}
-		f := control.From{T: control.Ask, ID: newID(), Kind: control.Choice, Title: q.Question}
+		f := control.From{T: control.Ask, ID: control.NewID(), Kind: control.Choice, Title: q.Question}
 		for _, o := range q.Options {
 			f.Options = append(f.Options, control.Name{ID: o.Label, Name: o.Label, Note: o.About})
 		}

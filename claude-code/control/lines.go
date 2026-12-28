@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -308,9 +307,9 @@ func (t *talk) act(tool string, input json.RawMessage) control.From {
 	f := control.From{Kind: control.Tool, Title: tool}
 	switch tool {
 	case "Read":
-		f.Kind, f.Title = control.Read, t.short(in.File)
+		f.Kind, f.Title = control.Read, control.Short(t.folder, in.File)
 	case "Edit", "Write", "MultiEdit", "NotebookEdit":
-		f.Kind, f.Title = control.Edit, t.short(in.File)
+		f.Kind, f.Title = control.Edit, control.Short(t.folder, in.File)
 	case "Bash", "PowerShell":
 		f.Kind, f.Title, f.Text = control.Run, in.About, in.Command
 		if f.Title == "" {
@@ -325,24 +324,9 @@ func (t *talk) act(tool string, input json.RawMessage) control.From {
 	case "Task", "Agent":
 		f.Title, f.Text = in.About, in.Prompt
 	}
-	if f.Title = cut(f.Title, 200); f.Title == "" {
+	if f.Title = control.Cut(f.Title, 200); f.Title == "" {
 		f.Title = tool
 	}
-	f.Text = cut(f.Text, 4000)
+	f.Text = control.Cut(f.Text, 4000)
 	return f
-}
-
-// short - a path within the conversation's folder without the folder.
-func (t *talk) short(p string) string {
-	if r, err := filepath.Rel(t.folder, p); err == nil && !strings.HasPrefix(r, "..") {
-		return r
-	}
-	return p
-}
-
-func cut(s string, n int) string {
-	if r := []rune(s); len(r) > n {
-		return string(r[:n]) + "…"
-	}
-	return s
 }

@@ -69,7 +69,7 @@ func (c *claude) Open(o control.To, say func(control.From)) (control.Talk, error
 	}
 	t := &talk{c: c, say: say, folder: o.Folder, model: o.Model, effort: o.Effort, rights: o.Rights, session: o.Resume, used: o.Resume != ""}
 	if t.session == "" {
-		t.session = newID()
+		t.session = control.NewID()
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -124,7 +124,7 @@ func (t *talk) ready(r *run) {
 
 // request - a control request; done is called with t.mu held.
 func (t *talk) request(r *run, req map[string]any, done func(ok bool, why string)) {
-	id := newID()
+	id := control.NewID()
 	if done != nil {
 		r.replies[id] = done
 	}
