@@ -8,13 +8,13 @@ const Version = 1
 
 // What the host says (To.T).
 const (
-	Hello  = "hello"  // V, Host, Lang: the first line
-	Open   = "open"   // Chat, Folder, Model, Effort, Rights, Resume: a conversation is wanted
-	Order  = "order"  // Chat, ID, Text: the owner's words; the next one comes only after this one's turn ended
+	Hello = "hello" // V, Host, Lang: the first line
+	Open  = "open"  // Chat, Folder, Model, Effort, Rights, Resume: a conversation is wanted
+	Order = "order" // Chat, ID (a UUID), Text: the owner's words; the next one comes only after this one's turn ended.
+	// Option - it is a command: one of the block's Actions, Text - what was typed after it
 	Answer = "answer" // Chat, ID, Option, Text: the owner answered an ask
 	Set    = "set"    // Chat and what changes: Model, Effort, Rights
 	Stop   = "stop"   // Chat: the turn that goes on is ended, the conversation stays
-	Do     = "do"     // Chat, ID: one of the block's own actions
 	Close  = "close"  // Chat: the AI of this conversation may go; the next Open resumes it
 	Bye    = "bye"    // everything is ended; so is the end of the input
 )
@@ -48,7 +48,7 @@ const (
 	End     = "end"     // Chat, ID, How, Why, Text, Model, Tokens, Ms: the turn is over, Text - the answer
 	Ask     = "ask"     // Chat, ID, Kind, Title, Text, Options: the AI waits for the owner
 	AskGone = "askgone" // Chat, ID: the question is over without an answer
-	Done    = "done"    // Chat, What, When, Why: Set and Do carried out, or refused (Why)
+	Done    = "done"    // Chat, What, When, Why: Set carried out, or refused (Why)
 )
 
 // A conversation's states (From.State of Chat).
@@ -56,6 +56,7 @@ const (
 	Starting = "starting"
 	Ready    = "ready"
 	Closed   = "closed" // Why - when it was not asked for
+	Lost     = "lost"   // the AI no longer has the conversation of Resume: the host opens a new one
 )
 
 // A step's states (From.State of Act).
@@ -88,6 +89,9 @@ const (
 	Choice     = "choice"
 	Plan       = "plan"
 )
+
+// Raw - an action's ID by custom: Text is a command as the AI's own program takes it.
+const Raw = "raw"
 
 // When a change takes effect (From.When).
 const (
@@ -127,12 +131,13 @@ type From struct {
 	AIVer   string  `json:"aiver,omitempty"`
 	Ready   bool    `json:"ready,omitempty"` // the AI is here and signed in; false - Why
 	Models  []Model `json:"models,omitempty"`
-	Rights  []Name  `json:"rights,omitempty"`  // the first one is the block's default
-	Actions []Name  `json:"actions,omitempty"` // its own buttons (Do)
+	Rights  []Name  `json:"rights,omitempty"`  // the first one is the default, the last one the most careful
+	Actions []Name  `json:"actions,omitempty"` // the AI's commands (Order with Option)
 
 	Chat    string  `json:"chat,omitempty"`
 	ID      string  `json:"id,omitempty"`
 	State   string  `json:"state,omitempty"`
+	Busy    int     `json:"busy,omitempty"` // Chat: works of the AI that go on by themselves; closed, they end
 	Resume  string  `json:"resume,omitempty"`
 	Why     string  `json:"why,omitempty"`
 	Kind    string  `json:"kind,omitempty"`

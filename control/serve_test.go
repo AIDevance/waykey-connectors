@@ -11,7 +11,7 @@ import (
 // echo - an AI that answers at once.
 type echo struct{ closed chan string }
 
-func (e *echo) About(string) From { return From{Block: "echo", Ready: true} }
+func (e *echo) About(_ string, say func(From)) { say(From{Block: "echo", Ready: true}) }
 func (e *echo) Open(o To, say func(From)) (Talk, error) {
 	say(From{T: Chat, State: Ready, Resume: "r-" + o.Chat})
 	return &echoTalk{e, o.Chat, say}, nil
@@ -23,12 +23,11 @@ type echoTalk struct {
 	say  func(From)
 }
 
-func (t *echoTalk) Order(id, text string)  { t.say(From{T: End, ID: id, How: Finished, Text: text}) }
-func (t *echoTalk) Answer(_, _, _ string)  {}
-func (t *echoTalk) Set(model, _, _ string) { t.say(From{T: Done, What: Set, When: Now, Model: model}) }
-func (t *echoTalk) Stop()                  {}
-func (t *echoTalk) Do(id string)           { t.say(From{T: Done, What: id, When: Now}) }
-func (t *echoTalk) Close()                 { t.e.closed <- t.chat }
+func (t *echoTalk) Order(id, _, text string) { t.say(From{T: End, ID: id, How: Finished, Text: text}) }
+func (t *echoTalk) Answer(_, _, _ string)    {}
+func (t *echoTalk) Set(model, _, _ string)   { t.say(From{T: Done, What: Set, When: Now, Model: model}) }
+func (t *echoTalk) Stop()                    {}
+func (t *echoTalk) Close()                   { t.e.closed <- t.chat }
 
 // talkTo - a block serving e, lines put in and read out (real pipes, no wait of a term here).
 func talkTo(t *testing.T, e *echo) (put func(To), get func() From, end func() error) {

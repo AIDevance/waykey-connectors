@@ -22,7 +22,7 @@ var version = "1.0.0"
 
 type sample struct{ ru bool }
 
-func (s *sample) About(lang string) control.From {
+func (s *sample) About(lang string, say func(control.From)) {
 	s.ru = lang == "ru"
 	n := func(id, ru, en string) control.Name {
 		if s.ru {
@@ -30,11 +30,11 @@ func (s *sample) About(lang string) control.From {
 		}
 		return control.Name{ID: id, Name: en}
 	}
-	return control.From{Block: "sample", Version: version, AI: "Sample", AIVer: "1", Ready: true,
+	say(control.From{Block: "sample", Version: version, AI: "Sample", AIVer: "1", Ready: true,
 		Models: []control.Model{{Name: control.Name{ID: "big", Name: "Big"}, Efforts: []string{"low", "high"}},
 			{Name: control.Name{ID: "small", Name: "Small"}}},
 		Rights:  []control.Name{n("all", "сам решает", "decides itself"), n("ask", "спрашивать", "asks")},
-		Actions: []control.Name{n("compact", "Сжать беседу", "Compact")}}
+		Actions: []control.Name{n("compact", "Сжать беседу", "Compact")}})
 }
 
 func (s *sample) Open(o control.To, say func(control.From)) (control.Talk, error) {
@@ -66,7 +66,10 @@ type talk struct {
 	seen   map[string]bool
 }
 
-func (t *talk) Order(id, text string) {
+func (t *talk) Order(id, action, text string) {
+	if action != "" {
+		text = "command " + action + " " + text
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.seen[id] {
@@ -161,8 +164,6 @@ func (t *talk) Stop() {
 		t.stop = nil
 	}
 }
-
-func (t *talk) Do(id string) { t.say(control.From{T: control.Done, What: id, When: control.Now}) }
 
 func (t *talk) Close() {
 	t.Stop()

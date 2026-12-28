@@ -1,0 +1,245 @@
+package main
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/AIDevance/waykey-connectors/control"
+	"github.com/AIDevance/waykey-connectors/control/proc"
+)
+
+// claude - the AI of this block.
+type claude struct {
+	exe string // "" - not on this computer
+
+	mu   sync.Mutex
+	lang string
+	say  func(control.From) // About's
+}
+
+// find - the claude program: by PATH, or where its own installer puts it.
+func find() string {
+	if p := os.Getenv("WAYKEY_CLAUDE"); p != "" {
+		return p
+	}
+	if p, err := exec.LookPath("claude"); err == nil {
+		return p
+	}
+	h, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	p := filepath.Join(h, ".local", "bin", "claude")
+	if runtime.GOOS == "windows" {
+		p += ".exe"
+	}
+	if _, err := os.Stat(p); err != nil {
+		return ""
+	}
+	return p
+}
+
+func (c *claude) t(ru, en string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.lang == "ru" {
+		return ru
+	}
+	return en
+}
+
+// catalogue - what the program itself told of its models, kept between the starts.
+type catalogue struct {
+	Exe     string          `json:"exe"` // the program it was read from: its size and date
+	Version string          `json:"version"`
+	Signed  bool            `json:"signed"`
+	Models  []control.Model `json:"models"`
+}
+
+// always - what every Claude Code takes, until it is asked.
+var always = []control.Model{{Name: control.Name{ID: "opus", Name: "Opus"}, Efforts: efforts},
+	{Name: control.Name{ID: "sonnet", Name: "Sonnet"}, Efforts: efforts},
+	{Name: control.Name{ID: "haiku", Name: "Haiku"}, Efforts: efforts}}
+
+var efforts = []string{"low", "medium", "high", "xhigh", "max"}
+
+func (c *claude) About(lang string, say func(control.From)) {
+	c.mu.Lock()
+	c.lang, c.say = lang, say
+	c.mu.Unlock()
+	if c.exe == "" {
+		say(c.about(catalogue{}, c.t("Claude Code на этом компьютере не найден", "Claude Code is not found on this computer")))
+		return
+	}
+	mark := stamp(c.exe)
+	k := kept()
+	if len(k.Models) == 0 {
+		k.Models, k.Signed = always, true
+	}
+	say(c.about(k, c.unsigned(k)))
+	if k.Exe != mark { // a new program: asked once, beside
+		go func() {
+			if n, err := ask(c.exe); err == nil {
+				n.Exe = mark
+				keep(n)
+				say(c.about(n, c.unsigned(n)))
+			}
+		}()
+	}
+}
+
+func (c *claude) unsigned(k catalogue) string {
+	if k.Signed {
+		return ""
+	}
+	return c.t("В Claude Code не выполнен вход: запустите claude в терминале и войдите",
+		"Claude Code is not signed in: run claude in a terminal and sign in")
+}
+
+func (c *claude) about(k catalogue, why string) control.From {
+	return control.From{Block: "claude-code", Version: version, AI: "Claude Code", AIVer: k.Version, Ready: why == "", Why: why,
+		Models: k.Models, Actions: []control.Name{
+			{ID: "compact", Name: c.t("Сжать беседу", "Compact"), Note: c.t("можно написать, что сохранить", "you may say what to keep")},
+			{ID: "clear", Name: c.t("Новая беседа", "New conversation")},
+			{ID: "context", Name: c.t("Заполнение беседы", "How full it is")},
+			{ID: control.Raw, Name: c.t("Своя команда", "Another command"), Note: c.t("как в Claude Code, например /usage", "as in Claude Code, such as /usage")}},
+		Rights: []control.Name{
+			{ID: "auto", Name: c.t("сам решает", "decides itself"), Note: c.t("спрашивает только об опасном", "asks about what is risky only")},
+			{ID: "edit", Name: c.t("править файлы в папке", "edits files in the folder"), Note: c.t("об остальном спрашивает", "asks about the rest")},
+			{ID: "ask", Name: c.t("спрашивать", "asks"), Note: c.t("о каждом изменении и команде", "about each change and command")}}}
+}
+
+// modes - the block's rights as the program's permission modes.
+var modes = map[string]string{"": "auto", "auto": "auto", "edit": "acceptEdits", "ask": "default"}
+
+func stamp(p string) string {
+	fi, err := os.Stat(p)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%s %d %d", version, fi.Size(), fi.ModTime().Unix())
+}
+
+func keepAt() string {
+	d, err := os.UserCacheDir()
+	if v := os.Getenv("WAYKEY_CONTROL_DATA"); v != "" {
+		d, err = v, nil
+	}
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(d, "AIDevance", "agent-control", "claude-code.json")
+}
+
+func kept() (k catalogue) {
+	b, err := os.ReadFile(keepAt())
+	if err != nil || json.Unmarshal(b, &k) != nil {
+		return catalogue{}
+	}
+	return k
+}
+
+func keep(k catalogue) {
+	p := keepAt()
+	b, err := json.Marshal(k)
+	if p == "" || err != nil || os.MkdirAll(filepath.Dir(p), 0o700) != nil {
+		return
+	}
+	if os.WriteFile(p+".new", b, 0o600) == nil {
+		_ = os.Rename(p+".new", p)
+	}
+}
+
+// told - the program's answer to «initialize», the part this block reads. The rest holds the account: never logged.
+type told struct {
+	Models []struct {
+		Value       string   `json:"value"`
+		DisplayName string   `json:"displayName"`
+		Description string   `json:"description"`
+		Efforts     []string `json:"supportedEffortLevels"`
+	} `json:"models"`
+	Account map[string]any `json:"account"`
+	Version string         `json:"claude_code_version"`
+}
+
+func (t told) catalogue() catalogue {
+	k := catalogue{Version: t.Version, Signed: len(t.Account) > 0}
+	for _, m := range t.Models {
+		if m.Value == "default" { // «the program's own choice» is an empty model in this language
+			continue
+		}
+		k.Models = append(k.Models, control.Model{Name: control.Name{ID: m.Value, Name: m.DisplayName, Note: m.Description},
+			Efforts: m.Efforts})
+	}
+	return k
+}
+
+// ask - the models, from the program itself: no settings, no hooks, no turn, so no tokens.
+func ask(exe string) (catalogue, error) {
+	cmd := exec.Command(exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+		"--setting-sources", "", "--strict-mcp-config", "--no-session-persistence")
+	cmd.Env, cmd.Dir = environ(os.Environ()), os.TempDir()
+	got := make(chan told, 1)
+	p, err := proc.Start(cmd, func(b []byte) {
+		var m line
+		if json.Unmarshal(b, &m) == nil && m.Type == "control_response" {
+			var t told
+			if json.Unmarshal(m.Response.Response, &t) == nil && len(t.Models) > 0 {
+				select {
+				case got <- t:
+				default:
+				}
+			}
+		}
+	}, func(error) { close(got) })
+	if err != nil {
+		return catalogue{}, err
+	}
+	defer p.Finish(5 * time.Second)
+	p.Put([]byte(`{"type":"control_request","request_id":"models","request":{"subtype":"initialize"}}`))
+	select {
+	case t, ok := <-got:
+		if !ok {
+			return catalogue{}, fmt.Errorf("claude: %s", p.Errors())
+		}
+		return t.catalogue(), nil
+	case <-time.After(2 * time.Minute):
+		return catalogue{}, fmt.Errorf("claude: no answer")
+	}
+}
+
+// environ - the program's environment: a host started from a Claude session holds that session's marks, and with them
+// the new one would take itself for its child.
+func environ(base []string) []string {
+	child := false
+	for _, kv := range base {
+		if strings.HasPrefix(strings.ToUpper(kv), "CLAUDECODE=") {
+			child = true
+		}
+	}
+	var out []string
+	for _, kv := range base {
+		k, _, _ := strings.Cut(strings.ToUpper(kv), "=")
+		if k == "CLAUDECODE" || strings.HasPrefix(k, "CLAUDE_") && k != "CLAUDE_CODE_GIT_BASH_PATH" && k != "CLAUDE_CODE_OAUTH_TOKEN" &&
+			k != "CLAUDE_CONFIG_DIR" || child && strings.HasPrefix(k, "ANTHROPIC_") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
+}
+
+func newID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+}

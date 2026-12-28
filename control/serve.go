@@ -11,8 +11,9 @@ import (
 
 // AI - what a block written in Go gives Serve: its AI.
 type AI interface {
-	// About - who the block is and what its AI can do now, the texts for people in lang.
-	About(lang string) From
+	// About - who the block is and what its AI can do, said at once with what is known; said again when more is known.
+	// The texts for people are in lang.
+	About(lang string, say func(From))
 	// Open - a conversation begins (o.Resume - goes on). What happens in it goes to say, from any goroutine; Serve puts
 	// the conversation's name in. Open does not wait for the AI to start: say Starting, then Ready.
 	Open(o To, say func(From)) (Talk, error)
@@ -20,11 +21,10 @@ type AI interface {
 
 // Talk - one conversation. Its methods return at once; Close returns when the AI's program is gone.
 type Talk interface {
-	Order(id, text string)
+	Order(id, action, text string) // action: "" - words, else one of About's Actions
 	Answer(id, option, text string)
 	Set(model, effort, rights string) // "" - not changed
 	Stop()
-	Do(id string)
 	Close()
 }
 
@@ -57,9 +57,7 @@ func Serve(ai AI, in io.Reader, out io.Writer) error {
 		t := talks[m.Chat]
 		switch m.T {
 		case Hello:
-			f := ai.About(m.Lang)
-			f.T, f.V = About, Version
-			say(f)
+			ai.About(m.Lang, func(f From) { f.T, f.V = About, Version; say(f) })
 			return nil
 		case Bye:
 			return io.EOF
@@ -86,15 +84,13 @@ func Serve(ai AI, in io.Reader, out io.Writer) error {
 		}
 		switch m.T {
 		case Order:
-			t.Order(m.ID, m.Text)
+			t.Order(m.ID, m.Option, m.Text)
 		case Answer:
 			t.Answer(m.ID, m.Option, m.Text)
 		case Set:
 			t.Set(m.Model, m.Effort, m.Rights)
 		case Stop:
 			t.Stop()
-		case Do:
-			t.Do(m.ID)
 		case Close:
 			t.Close()
 			delete(talks, m.Chat)
