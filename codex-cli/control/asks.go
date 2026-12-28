@@ -64,7 +64,7 @@ func (t *talk) asked(r *run, m line) {
 		if len(p.Actions) == 1 && p.Actions[0].Command != "" {
 			c = p.Actions[0].Command
 		}
-		if f.What, f.Title = control.Run, first(c); p.Network != nil && p.Network.Host != "" {
+		if f.What, f.Title = control.Run, control.Cut(first(c), 90); p.Network != nil && p.Network.Host != "" {
 			f.What, f.Title = control.Web, p.Network.Host
 		}
 		if f.Text = p.Reason; c != f.Title {

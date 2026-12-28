@@ -99,9 +99,13 @@ func (t *talk) line(r *run, b []byte) {
 	}
 	switch m.Method {
 	case "turn/started":
-		if r.turn == nil {
-			t.turns(r, e.Turn.ID)
+		if r.turn != nil {
+			return
 		}
+		if r.id == "" {
+			r.id = e.Turn.ID
+		}
+		t.turns(r, r.id)
 	case "item/started":
 		t.item(r, e.Item, false)
 	case "item/completed":
@@ -109,7 +113,7 @@ func (t *talk) line(r *run, b []byte) {
 	case "thread/tokenUsage/updated":
 		r.spent, r.last, r.window = e.Usage.Total, e.Usage.Last, e.Usage.Window
 	case "turn/completed":
-		if r.turn != nil && r.turn.id == e.Turn.ID {
+		if r.turn != nil { // one at a time in a thread. A review begins under one id and ends under another (0.157.0)
 			t.over(r, e)
 		}
 	}
@@ -206,7 +210,7 @@ func (t *talk) act(i item) control.From {
 			}
 		}
 		if f.Title == "" {
-			f.Title = first(f.Text)
+			f.Title = control.Cut(first(f.Text), 90) // whole in the text
 		}
 	case "fileChange":
 		f.Kind = control.Edit

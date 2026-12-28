@@ -43,6 +43,7 @@ func standin() {
 			line
 			Params struct {
 				Thread   string `json:"threadId"`
+				Turn     string `json:"turnId"`
 				Client   string `json:"clientUserMessageId"`
 				Model    string `json:"model"`
 				Effort   string `json:"effort"`
@@ -82,7 +83,22 @@ func standin() {
 			item("started", `{"type":"contextCompaction","id":"c"}`)
 			item("completed", `{"type":"contextCompaction","id":"c"}`)
 			over("completed", "null")
+		case "review/start": // it begins under another id than it was answered with, and ends under the answered one
+			n++
+			turn = fmt.Sprint("tu-", n)
+			out(`{"id":%s,"result":{"reviewThreadId":"%s","turn":{"id":"%s"}}}`, m.ID, thread, turn)
+			out(`{"method":"turn/started","params":{"threadId":"%s","turn":{"id":"inner","status":"inProgress"}}}`, thread)
+			if n > 2 {
+				continue // until it is stopped
+			}
+			item("completed", `{"type":"exitedReviewMode","id":"x","review":"a bug in line 1"}`)
+			item("completed", `{"type":"agentMessage","id":"m","text":"a bug in line 1"}`)
+			over("completed", "null")
 		case "turn/interrupt":
+			if m.Params.Turn != turn {
+				out(`{"id":%s,"error":{"code":-32600,"message":"no active turn to interrupt"}}`, m.ID)
+				continue
+			}
 			out(`{"id":%s,"result":{}}`, m.ID)
 			over("interrupted", "null")
 		case "turn/start":
@@ -342,6 +358,20 @@ func TestCommands(t *testing.T) {
 	b.want("act going tool")
 	b.want("act ok tool")
 	b.want("end finished")
+	b.talk.Order("r1", "review", "")
+	b.want("begin")
+	b.want("taken")
+	if f := b.want("say"); f.Text != "a bug in line 1" { // once
+		t.Fatal(f)
+	}
+	if f := b.want("end finished"); f.ID != "r1" {
+		t.Fatal(f)
+	}
+	b.talk.Order("r2", "review", "only the style")
+	b.want("begin")
+	b.want("taken")
+	b.talk.Stop()
+	b.want("end stopped")
 	b.talk.Order("c3", "clear", "")
 	b.want("begin")
 	b.want("taken")

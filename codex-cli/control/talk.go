@@ -54,6 +54,7 @@ type run struct {
 	fresh    bool // the thread is being made anew: «New conversation»
 	waiting  []order
 	open     *order // given, its turn has not ended
+	id       string // of the turn Codex answered with: the one it is stopped by
 	turn     *turn
 	stopping bool
 	early    bool // stopped before its turn began
@@ -236,9 +237,15 @@ func words(text string) []any {
 }
 
 func (t *talk) give(r *run, o order) {
-	r.open, r.early = &o, false
+	r.open, r.id, r.early = &o, "", false
 	failed := func(m line) {
-		if m.Error == nil || r.open != &o {
+		if r.open != &o {
+			return
+		}
+		if m.Error == nil {
+			var e event
+			_ = json.Unmarshal(m.Result, &e)
+			r.id = e.Turn.ID
 			return
 		}
 		if r.turn == nil {
@@ -421,7 +428,7 @@ func (t *talk) finish(r *run, f control.From) {
 	if r.open != nil && r.open.id == w.order {
 		r.open = nil
 	}
-	r.turn, r.stopping = nil, false
+	r.turn, r.id, r.stopping = nil, "", false
 	t.say(f)
 }
 
