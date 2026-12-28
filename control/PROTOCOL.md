@@ -53,7 +53,8 @@ action with the `id` `raw` is «a command as the AI's own program takes it».
 1. **Every order ends with exactly one `end`** with its `id`, whatever happened: the AI fell, was stopped, is not
    signed in, does not know the command.
 2. An order given is never done twice by you. After a fall say `end` `broken` and wait: the owner decides.
-3. `stop` works in ten seconds at the latest: ask the AI, then end its program. The conversation stays.
+3. `stop` works in ten seconds at the latest: ask the AI, then end its program. The conversation stays. The commands that
+   turn started are really gone when you say `end`: an AI may call its turn stopped and leave them running.
 4. What you started ends with you, also when you are killed. On Windows - a job object, elsewhere - a process group.
 5. A question still open when its turn ends is closed with `askgone` or by the `end`.
 6. You never answer a question for the owner, and never widen the rights they chose.

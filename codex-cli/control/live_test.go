@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -74,6 +75,10 @@ func TestLive(t *testing.T) {
 	talk.Stop()
 	if f := until("the stop", is(control.End)); f.How != control.Stopped {
 		t.Error("stopped: ", f)
+	}
+	time.Sleep(time.Second)
+	if out, _ := exec.Command("tasklist", "/FI", "IMAGENAME eq ping.exe", "/NH").CombinedOutput(); strings.Contains(strings.ToLower(string(out)), "ping.exe") {
+		t.Errorf("stopped, but its command runs on:\n%s", out)
 	}
 	at := time.Now()
 	talk.Close()

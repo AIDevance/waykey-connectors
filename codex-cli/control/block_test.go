@@ -44,6 +44,7 @@ func standin() {
 			Params struct {
 				Thread   string `json:"threadId"`
 				Turn     string `json:"turnId"`
+				Process  string `json:"processId"`
 				Client   string `json:"clientUserMessageId"`
 				Model    string `json:"model"`
 				Effort   string `json:"effort"`
@@ -101,6 +102,14 @@ func standin() {
 			}
 			out(`{"id":%s,"result":{}}`, m.ID)
 			over("interrupted", "null")
+		case "thread/backgroundTerminals/terminate":
+			if p.Process == "old" {
+				out(`{"id":%s,"error":{"code":-32600,"message":"unknown method"}}`, m.ID)
+				continue
+			}
+			out(`{"id":%s,"result":{"terminated":true}}`, m.ID)
+			item("completed", fmt.Sprintf(`{"type":"agentMessage","id":"m","text":"ended %s"}`, p.Process)) // the turn is over: said only while it is not
+			item("completed", `{"type":"commandExecution","id":"p1","command":"serve","status":"failed"}`)
 		case "turn/start":
 			text := p.Input[0].Text
 			if text == "refuse" {
@@ -113,6 +122,16 @@ func standin() {
 			out(`{"method":"item/started","params":{"threadId":"helper","turnId":"h","item":{"type":"commandExecution","id":"z","command":"not ours"}}}`)
 			switch text {
 			case "hold", "slow":
+			case "serve", "serve old": // a command that outlives its turn
+				id := "77"
+				if text == "serve old" {
+					id = "old"
+				}
+				item("started", fmt.Sprintf(`{"type":"commandExecution","id":"p1","command":"serve","processId":"%s"}`, id))
+			case "leave":
+				item("started", `{"type":"commandExecution","id":"p2","command":"serve","processId":"78"}`)
+				over("completed", "null")
+				item("completed", `{"type":"commandExecution","id":"p2","command":"serve","status":"completed","exitCode":0}`)
 			case "run":
 				item("started", `{"type":"commandExecution","id":"e1","command":"\"C:\\\\W\\\\powershell.exe\" -Command 'npm test'","commandActions":[{"type":"unknown","command":"npm test"}],"status":"inProgress"}`)
 				out(`{"id":0,"method":"item/commandExecution/requestApproval","params":{"threadId":"%s","turnId":"%s","itemId":"e1","command":"\"C:\\\\W\\\\powershell.exe\" -Command 'npm test'","commandActions":[{"type":"unknown","command":"npm test"}],"reason":"needs the net"}}`, thread, turn)
@@ -308,6 +327,41 @@ func TestStop(t *testing.T) {
 	b.want("taken")
 	b.talk.Stop()
 	b.want("end stopped")
+}
+
+// Codex leaves the commands of a stopped turn running: the plugin ends them before it says «stopped».
+func TestStopEndsTheTurnsCommands(t *testing.T) {
+	b := open(t, control.To{Rights: "auto"})
+	b.want("chat ready")
+	b.talk.Order("p1", "", "serve")
+	b.want("begin")
+	b.want("taken")
+	b.want("act going run")
+	b.talk.Stop()
+	b.want("act failed run")
+	b.want("end stopped")           // and nothing goes on in the background: no «chat ready» with a count comes before the next turn
+	b.talk.Order("p2", "", "leave") // one left on purpose by a turn that ended by itself is told, and its end too
+	b.want("begin")
+	b.want("taken")
+	b.want("act going run")
+	if f := b.want("act ok run"); !strings.Contains(f.Title, "background") {
+		t.Fatal(f)
+	}
+	b.want("end finished")
+	if f := b.want("chat ready"); f.Busy != 1 {
+		t.Fatal("a command goes on unseen: ", f)
+	}
+	if f := b.want("chat ready"); f.Busy != 0 {
+		t.Fatal("it has ended: ", f)
+	}
+	b.talk.Order("p3", "", "serve old") // a Codex that cannot end them is ended itself
+	b.want("begin")
+	b.want("taken")
+	b.want("act going run")
+	b.talk.Stop()
+	b.want("act failed run")
+	b.want("end stopped")
+	b.want("chat closed")
 }
 
 func TestItFalls(t *testing.T) {
