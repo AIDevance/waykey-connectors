@@ -223,7 +223,7 @@ func (t *talk) words(r *run, m line) {
 	for _, p := range ps {
 		switch {
 		case p.Type == "text" && m.Parent == "" && m.Error == "" && strings.TrimSpace(p.Text) != "":
-			t.say(control.From{T: control.Say, Text: p.Text})
+			t.say(control.From{T: control.Say, Text: full(p.Text)})
 		case p.Type == "tool_use" && p.Name != "AskUserQuestion" && p.Name != "ExitPlanMode":
 			a := t.act(p.Name, p.Input)
 			a.T, a.ID, a.State = control.Act, p.ID, control.Going
@@ -233,6 +233,36 @@ func (t *talk) words(r *run, m line) {
 	}
 }
 
+// full - the answer to «/context» without its hundred lines of tools and skills: how full the conversation is and of
+// what, a line each. Any other text is as it is.
+func full(text string) string {
+	if !strings.HasPrefix(text, "## Context Usage") {
+		return text
+	}
+	var out []string
+	tables := 0
+	for _, l := range strings.Split(text, "\n") {
+		l = strings.TrimSpace(l)
+		if s, ok := strings.CutPrefix(l, "**Tokens:** "); ok {
+			out = append(out, s, "")
+		}
+		if strings.HasPrefix(l, "### ") {
+			if tables++; tables > 1 {
+				break
+			}
+		}
+		c := strings.Split(strings.Trim(l, "| "), "|")
+		if tables != 1 || len(c) != 3 || strings.HasPrefix(l, "|-") || strings.Contains(c[0], "Category") {
+			continue
+		}
+		out = append(out, strings.TrimSpace(c[0])+" - "+strings.TrimSpace(c[1])+" ("+strings.TrimSpace(c[2])+")")
+	}
+	if len(out) < 3 { // not the form known here
+		return text
+	}
+	return strings.Join(out, "\n")
+}
+
 func (t *talk) result(r *run, m line) {
 	if r.turn == nil {
 		t.begin(r, "", "")
@@ -240,7 +270,7 @@ func (t *talk) result(r *run, m line) {
 	if m.Origin.Kind == "task-notification" {
 		r.turn.id = ""
 	}
-	f := control.From{How: control.Finished, Text: m.Result,
+	f := control.From{How: control.Finished, Text: full(m.Result),
 		Tokens: &control.Tokens{In: m.Usage.In + m.Usage.New, Out: m.Usage.Out, Cache: m.Usage.Cache}}
 	switch {
 	case strings.HasPrefix(m.Reason, "aborted") || r.stopping && m.Subtype != "success":

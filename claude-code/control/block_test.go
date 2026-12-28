@@ -423,3 +423,16 @@ func TestModelsAreCalledAsPeopleKnowThem(t *testing.T) {
 		}
 	}
 }
+
+func TestHowFullInAFewLines(t *testing.T) {
+	in := "## Context Usage\n\n**Model:** claude-haiku-5-5  \n**Tokens:** 43.6k / 600k (7%)\n\n### Estimated usage by category\n\n| Category | Tokens | Percentage |\n" +
+		"|----------|--------|------------|\n| System prompt | 3.5k | 0.6% |\n| Messages | 12.6k | 2.1% |\n\n### MCP Tools\n\n| Tool | Server | Tokens |\n|--|--|--|\n| a | b | 243 |\n"
+	if got := full(in); got != "43.6k / 600k (7%)\n\nSystem prompt - 3.5k (0.6%)\nMessages - 12.6k (2.1%)" {
+		t.Fatal(got)
+	}
+	for _, s := range []string{"## Context Usage in another form", "any answer | with | bars"} {
+		if full(s) != s {
+			t.Fatal(full(s))
+		}
+	}
+}
