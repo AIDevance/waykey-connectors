@@ -15,6 +15,10 @@ the rights, the progress, «Stop», permissions, commands. It runs OpenAI's own 
 themselves. It changes no settings of the AI and keeps only the list of models
 (`%LOCALAPPDATA%\AIDevance\agent-control`).
 
+It runs the unmodified program you installed and signed in to yourself; the usage is yours, under your own agreement with
+OpenAI. The plugin never reads, keeps or sends your sign-in. It is made by AIDevance: OpenAI neither made nor
+endorses it.
+
 Put in: Waykey → «⋮» → «Add an agent…» → «Download». Taken away: «Control» → «Remove the plugin».
 Checked alive 2026-12-29 with version 0.157.0 of the Codex CLI on Windows; on Linux it is built, not checked alive.
 
@@ -24,3 +28,5 @@ Waykey будит Codex CLI сам (`codex exec`). Подключение: ок�
 
 **Плагин** [control](control) - управление из окна Waykey 0.10.0 и новее. Поставить: «⋮» → «Добавить агента…» →
 «Загрузить»; убрать: «Управление» → «Удалить плагин». Вход в аккаунт ИИ делает сам владелец в его программе.
+Плагин запускает обычную, неизменённую программу, которую вы сами установили; ваш вход он не читает и не хранит. Сделан
+AIDevance, OpenAI к нему отношения не имеет.

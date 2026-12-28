@@ -32,7 +32,9 @@ Find out, with the real program of your AI and not from memory, and write down w
 5. How a turn is stopped without losing the conversation, and what tells that a turn has ended. Check this for its
    commands too, not only for an ordinary message.
 6. What it says when it is not signed in and when a limit is used up. The person signs in, never you.
-7. What the desktop version of the same AI has put into the shared settings: it may stop a program started by another.
+7. What its maker allows. Run the AI's own unmodified program, signed in by the person. Never take its sign-in into your
+   plugin and never pass your program off as the AI's own to reach its servers: the person may lose the account.
+8. What the desktop version of the same AI has put into the shared settings: it may stop a program started by another.
 
 ## Write it
 
