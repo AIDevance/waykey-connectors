@@ -41,7 +41,9 @@ type run struct {
 	turn     *turn
 	last     string // the order given last: a turn without its own mark is its
 	started  map[string]bool
+	open     string // the order given whose turn has not ended
 	stopping bool
+	early    bool // stopped before its turn began
 	limit    bool // the provider said: no more
 	login    bool
 	acts     map[string]control.From
@@ -162,7 +164,7 @@ func (t *talk) Order(id, action, text string) {
 }
 
 func (t *talk) give(r *run, o order) {
-	r.last = o.id
+	r.last, r.open, r.early = o.id, o.id, false
 	t.put(r, map[string]any{"type": "user", "uuid": o.id, "parent_tool_use_id": nil,
 		"message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": o.text}}}})
 }
@@ -233,9 +235,15 @@ func (t *talk) Stop() {
 		return
 	}
 	if r.turn == nil {
+		r.early = r.open != "" // given, not begun yet: stopped as it begins
 		return
 	}
-	r.stopping = true
+	t.halt(r)
+}
+
+// halt - the turn that goes on is ended (t.mu held).
+func (t *talk) halt(r *run) {
+	r.stopping, r.early = true, false
 	was := r.turn
 	t.request(r, map[string]any{"subtype": "interrupt"}, nil)
 	time.AfterFunc(stopTerm, func() {
@@ -305,11 +313,14 @@ func (t *talk) ended(r *run, err error) {
 
 // finish - the turn is over (t.mu held); f - how.
 func (t *talk) finish(r *run, f control.From) {
-	f.T, f.ID, f.Model, f.Ms = control.End, r.turn.id, r.turn.model, time.Since(r.turn.begun).Milliseconds()
+	f.T, f.ID, f.Model, f.Ms = control.End, r.turn.id, called(r.turn.model), time.Since(r.turn.begun).Milliseconds()
 	for id, a := range r.acts {
 		a.State = control.Failed
 		t.say(a)
 		delete(r.acts, id)
+	}
+	if r.turn.id == r.open {
+		r.open = ""
 	}
 	r.turn, r.stopping = nil, false
 	t.say(f)

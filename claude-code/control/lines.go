@@ -112,6 +112,9 @@ func (t *talk) line(r *run, b []byte) {
 			t.begin(r, m.Command, "")
 		case "completed":
 			if !r.started[m.Command] { // it is in the session already: done, or cut off by a fall
+				if r.open == m.Command {
+					r.open = ""
+				}
 				t.say(control.From{T: control.Known, ID: m.Command})
 			}
 		}
@@ -163,7 +166,10 @@ func (t *talk) begin(r *run, id, model string) {
 	}
 	r.turn = &turn{id: id, model: model, begun: time.Now()}
 	r.limit, r.login = false, false
-	t.say(control.From{T: control.Begin, ID: id, Model: model})
+	t.say(control.From{T: control.Begin, ID: id, Model: called(model)})
+	if r.early && id == r.open {
+		t.halt(r)
+	}
 }
 
 // results - the order kept («read»), or what a step brought.

@@ -182,6 +182,22 @@ func (t told) catalogue() catalogue {
 	return k
 }
 
+// called - a model as people know it: claude-haiku-5-5 is «Haiku 5.5». A name of another make stays as it is.
+func called(id string) string {
+	p := strings.Split(strings.TrimPrefix(id, "claude-"), "-")
+	if !strings.HasPrefix(id, "claude-") || p[0] == "" {
+		return id
+	}
+	name, ver := strings.ToUpper(p[0][:1])+p[0][1:], []string{}
+	for _, n := range p[1:] {
+		if len(n) > 2 || strings.Trim(n, "0123456789") != "" { // a date, «latest», «[1m]»
+			break
+		}
+		ver = append(ver, n)
+	}
+	return strings.TrimSpace(name + " " + strings.Join(ver, "."))
+}
+
 // ask - the models, from the program itself: no settings, no hooks, no turn, so no tokens.
 func ask(exe string) (catalogue, error) {
 	cmd := exec.Command(exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",

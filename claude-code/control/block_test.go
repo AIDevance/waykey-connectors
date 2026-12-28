@@ -207,7 +207,7 @@ func TestATurnWithAPermission(t *testing.T) {
 	b.talk.Answer(q.ID, "chat", "")
 	b.want("act ok run")
 	f := b.want("end finished")
-	if f.ID != "u1" || f.Text != "done" || f.Model != "claude-haiku-5-5" || *f.Tokens != (control.Tokens{In: 106, Out: 7, Cache: 50}) {
+	if f.ID != "u1" || f.Text != "done" || f.Model != "Haiku 5.5" || *f.Tokens != (control.Tokens{In: 106, Out: 7, Cache: 50}) {
 		t.Fatalf("%+v %+v", f, f.Tokens)
 	}
 	h := b.heard()
@@ -257,6 +257,16 @@ func TestStop(t *testing.T) {
 			defer func() { stopTerm = 10 * time.Second }()
 		}
 		b.talk.Order("u-"+how, "", how)
+		if how == "slow" {
+			b.talk.Stop() // before the program has begun: not lost
+			b.want("begin")
+			b.want("taken")
+			b.want("say")
+			b.want("act going run")
+			b.want("act failed run")
+			b.want("end stopped")
+			b.talk.Order("u-"+how, "", how)
+		}
 		b.want("begin")
 		b.want("taken")
 		b.want("say")
@@ -402,5 +412,14 @@ func TestEnvironment(t *testing.T) {
 	}
 	if got = strings.Join(environ([]string{"ANTHROPIC_API_KEY=k"}), " "); got != "ANTHROPIC_API_KEY=k" { // the person's own
 		t.Fatal(got)
+	}
+}
+
+func TestModelsAreCalledAsPeopleKnowThem(t *testing.T) {
+	for id, want := range map[string]string{"claude-haiku-5-5": "Haiku 5.5", "claude-opus-5": "Opus 5", "claude-sonnet-4-5-20250929": "Sonnet 4.5",
+		"claude-": "claude-", "gpt-x": "gpt-x", "": "", "claude-fable-latest": "Fable"} {
+		if got := called(id); got != want {
+			t.Errorf("%q is «%s», wanted «%s»", id, got, want)
+		}
 	}
 }
