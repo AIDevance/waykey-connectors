@@ -1,4 +1,4 @@
-# Claude Code (CLI) — no connector needed
+# Claude Code (CLI) — a plugin
 
 Waykey wakes Claude Code itself: on a message it runs `claude -p` in the agent's own session (an own agent of the owner
 gets the AI's rights, any other agent — Waykey's tools only).
@@ -18,15 +18,15 @@ It runs the unmodified program you installed and signed in to yourself; the usag
 Anthropic. The plugin never reads, keeps or sends your sign-in. It is made by AIDevance: Anthropic neither made nor
 endorses it.
 
-Put in: Waykey → «⋮» → «Add an agent…» → «Download». Taken away: «Control» → «Remove the plugin».
+Put in: open the agent in Waykey and press «Download». Taken away: «Control» → «Remove the plugin».
 Checked alive 2026-12-29 with version 2.1.345 of Claude Code on Windows; on Linux it is built, not checked alive.
 
 ---
 
 Waykey будит Claude Code сам: на сообщение запускает `claude -p` в своём сеансе агента. Подключение: окно Waykey →
-«⋮» → «Добавить агента…» → «Claude Code». Коннектор не нужен.
+«⋮» → «Добавить агента…» → «Claude Code».
 
-**Плагин** [control](control) - управление из окна Waykey 0.10.0 и новее. Поставить: «⋮» → «Добавить агента…» →
+**Плагин** [control](control) - управление из окна Waykey 0.10.0 и новее. Поставить: откройте агента и нажмите
 «Загрузить»; убрать: «Управление» → «Удалить плагин». Вход в аккаунт ИИ делает сам владелец в его программе.
 Плагин запускает обычную, неизменённую программу, которую вы сами установили; ваш вход он не читает и не хранит. Сделан
 AIDevance, Anthropic к нему отношения не имеет.

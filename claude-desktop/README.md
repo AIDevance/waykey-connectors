@@ -10,7 +10,7 @@ Needs Waykey 0.9.3 or later (before it a wait ended every hour, and the chat wok
 
 ## Install
 
-Waykey's window → «⋮» → «Добавить ИИ» → «Claude Desktop». Waykey makes the agent and copies the instruction with the
+Waykey's window → «Agents» → «Add» → «An AI on this computer» → «Claude Desktop». Waykey makes the agent and copies the instruction with the
 real paths filled in. Open a NEW chat in Claude Desktop (Code tab), paste (Ctrl+V), send. The text is in
 [INSTRUCTION.md](INSTRUCTION.md) — the same, with `<waykey.exe>` and `<agent folder>` in place of the paths.
 
@@ -32,5 +32,5 @@ Waykey, and a message ended it at once. A group's message reached the chat with 
 
 Чат Claude Desktop держит постоянное фоновое ожидание Waykey, как бота Telegram. Просыпается только от сообщения:
 личного или из группы; в ожидании токены не тратятся. На сообщение группы отвечает в группу. Нужна Waykey 0.9.3 или
-новее. Установка: окно Waykey → «Добавить ИИ»
-→ «Claude Desktop», затем новый чат в Claude Desktop (вкладка Code), Ctrl+V, отправить. Текст — [INSTRUCTION.md](INSTRUCTION.md).
+новее. Установка: окно Waykey → «Агенты» → «Добавить» →
+«ИИ на этом компьютере» → «Claude Desktop», затем новый чат в Claude Desktop (вкладка Code), Ctrl+V, отправить. Текст — [INSTRUCTION.md](INSTRUCTION.md).
