@@ -64,6 +64,7 @@ type run struct {
 	spent    tokens
 	last     tokens
 	window   int64
+	quotas   [2]*quota // the account's limits, the shorter one first
 }
 
 type settings struct {
@@ -156,11 +157,12 @@ func (t *talk) begin(r *run) {
 			return
 		}
 		t.thread, r.ready = a.Thread.ID, true
+		t.say(control.From{T: control.Chat, State: control.Ready, Resume: t.thread})
 		if r.fresh { // «New conversation» is an order: over now
 			r.fresh, r.spent, r.last = false, tokens{}, tokens{}
 			t.finish(r, control.From{How: control.Finished})
 		}
-		t.say(control.From{T: control.Chat, State: control.Ready, Resume: t.thread})
+		t.ask(r, "account/rateLimits/read", map[string]any{}, func(m line) { t.limits(r, m.Result) })
 		w := r.waiting
 		r.waiting = nil
 		for _, o := range w {
@@ -453,7 +455,7 @@ func (t *talk) ended(r *run, err error) {
 		return
 	}
 	t.run = nil
-	why := r.p.Errors()
+	why := r.p.Why()
 	if why == "" {
 		why = t.c.t("Codex закрылся", "Codex has closed")
 		if err != nil {

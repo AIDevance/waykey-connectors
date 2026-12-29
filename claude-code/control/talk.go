@@ -48,8 +48,9 @@ type run struct {
 	login    bool
 	acts     map[string]control.From
 	asks     map[string]*asked
-	replies  map[string]func(ok bool, why string)
+	replies  map[string]func(ok bool, why string, body json.RawMessage)
 	busy     map[string]bool // its works in the background
+	words    string          // the last plain line it wrote among its answers: not one of them
 }
 
 type order struct{ id, text string }
@@ -79,7 +80,7 @@ func (c *claude) Open(o control.To, say func(control.From)) (control.Talk, error
 // start - the program begins (t.mu held).
 func (t *talk) start() error {
 	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-		"--replay-user-messages", "--permission-prompt-tool", "stdio", "--permission-mode", modes[t.rights]}
+		"--replay-user-messages", "--include-partial-messages", "--permission-prompt-tool", "stdio", "--permission-mode", modes[t.rights]}
 	if t.model != "" {
 		args = append(args, "--model", t.model)
 	}
@@ -94,7 +95,7 @@ func (t *talk) start() error {
 	cmd := exec.Command(t.c.exe, args...)
 	cmd.Dir, cmd.Env = t.folder, environ(os.Environ())
 	r := &run{started: map[string]bool{}, acts: map[string]control.From{}, asks: map[string]*asked{},
-		replies: map[string]func(bool, string){}, busy: map[string]bool{}}
+		replies: map[string]func(bool, string, json.RawMessage){}, busy: map[string]bool{}}
 	t.say(control.From{T: control.Chat, State: control.Starting})
 	t.gone.Add(1)
 	p, err := proc.Start(cmd, func(b []byte) { t.line(r, b) }, func(err error) { t.ended(r, err); t.gone.Done() })
@@ -103,7 +104,7 @@ func (t *talk) start() error {
 		return err
 	}
 	r.p, t.run = p, r
-	t.request(r, map[string]any{"subtype": "initialize"}, func(ok bool, why string) {
+	t.request(r, map[string]any{"subtype": "initialize"}, func(ok bool, why string, _ json.RawMessage) {
 		if !ok {
 			return // it ends by itself: ended tells why
 		}
@@ -114,6 +115,9 @@ func (t *talk) start() error {
 		for _, o := range w {
 			t.give(r, o)
 		}
+		if len(w) == 0 && t.used {
+			t.full(r)
+		}
 	})
 	return nil
 }
@@ -123,7 +127,7 @@ func (t *talk) ready(r *run) {
 }
 
 // request - a control request; done is called with t.mu held.
-func (t *talk) request(r *run, req map[string]any, done func(ok bool, why string)) {
+func (t *talk) request(r *run, req map[string]any, done func(ok bool, why string, body json.RawMessage)) {
 	id := control.NewID()
 	if done != nil {
 		r.replies[id] = done
@@ -205,7 +209,7 @@ func (t *talk) Set(model, effort, rights string) {
 		when = control.Next
 	}
 	for _, q := range reqs {
-		t.request(r, q, func(ok bool, why string) {
+		t.request(r, q, func(ok bool, why string, _ json.RawMessage) {
 			if !ok && bad == "" {
 				bad = why
 			}
@@ -273,8 +277,11 @@ func (t *talk) ended(r *run, err error) {
 	if t.run == r {
 		t.run = nil
 	}
-	why := r.p.Errors()
-	lost := t.used && !r.ready && strings.Contains(strings.ToLower(why), "no conversation found")
+	why := r.p.Why()
+	if why == "" {
+		why = r.words
+	}
+	lost := t.used && !r.ready && strings.Contains(strings.ToLower(r.p.Errors()), "no conversation found")
 	if why == "" {
 		why = t.c.t("Claude Code закрылся", "Claude Code has closed")
 		if err != nil {
@@ -324,4 +331,21 @@ func (t *talk) finish(r *run, f control.From) {
 	}
 	r.turn, r.stopping = nil, false
 	t.say(f)
+	if t.run == r && !t.closed {
+		t.full(r)
+	}
+}
+
+// full - the program is asked how full the conversation is (t.mu held): counted against the size it compacts itself at. An
+// older one cannot tell, and nothing is told.
+func (t *talk) full(r *run) {
+	t.request(r, map[string]any{"subtype": "get_context_usage"}, func(ok bool, _ string, body json.RawMessage) {
+		var u struct {
+			Percent *float64 `json:"percentage"`
+		}
+		if ok && json.Unmarshal(body, &u) == nil && u.Percent != nil {
+			n := int(*u.Percent + .5)
+			t.say(control.From{T: control.Usage, Full: &n})
+		}
+	})
 }

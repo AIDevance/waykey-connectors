@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -63,8 +64,20 @@ type line struct {
 	} `json:"usage"`
 
 	Limit struct {
-		Status string `json:"status"`
+		Status  string `json:"status"`
+		Windows map[string]struct {
+			Used  float64 `json:"utilization"` // of one
+			Reset int64   `json:"resetsAt"`
+		} `json:"unifiedWindows"`
 	} `json:"rate_limit_info"`
+
+	Event struct { // stream_event: the message as it comes
+		Type  string `json:"type"`
+		Delta struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"delta"`
+	} `json:"event"`
 }
 
 type piece struct {
@@ -79,16 +92,20 @@ type piece struct {
 
 func (t *talk) line(r *run, b []byte) {
 	var m line
-	if json.Unmarshal(b, &m) != nil {
-		return
-	}
+	bad := json.Unmarshal(b, &m) != nil
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if bad { // plain words: why it falls, when it does
+		if s := strings.TrimSpace(string(b)); s != "" {
+			r.words = string([]rune(s)[:min(300, len([]rune(s)))])
+		}
+		return
+	}
 	switch m.Type {
 	case "control_response":
 		if f := r.replies[m.Response.RequestID]; f != nil {
 			delete(r.replies, m.Response.RequestID)
-			f(m.Response.Subtype == "success", m.Response.Error)
+			f(m.Response.Subtype == "success", m.Response.Error, m.Response.Response)
 		}
 	case "control_request":
 		if m.Request.Subtype == "can_use_tool" {
@@ -121,12 +138,36 @@ func (t *talk) line(r *run, b []byte) {
 		t.system(r, m)
 	case "rate_limit_event":
 		r.limit = m.Limit.Status == "rejected"
+		t.limits(m)
+	case "stream_event":
+		if r.turn != nil && m.Parent == "" && m.Event.Type == "content_block_delta" && m.Event.Delta.Type == "text_delta" {
+			t.say(control.From{T: control.Part, Text: m.Event.Delta.Text})
+		}
 	case "user":
 		t.results(r, m)
 	case "assistant":
 		t.words(r, m)
 	case "result":
 		t.result(r, m)
+	}
+}
+
+// limits - what is spent of the account's limits: told by the program after each answer of the provider.
+func (t *talk) limits(m line) {
+	var qs []control.Quota
+	for id, w := range m.Limit.Windows {
+		name := strings.ReplaceAll(id, "_", " ")
+		switch id {
+		case "five_hour":
+			name = t.c.t("5 часов", "5 hours")
+		case "seven_day":
+			name = t.c.t("неделя", "a week")
+		}
+		qs = append(qs, control.Quota{ID: id, Name: name, Used: int(w.Used*100 + .5), Renew: w.Reset})
+	}
+	slices.SortFunc(qs, func(a, b control.Quota) int { return strings.Compare(a.ID, b.ID) })
+	if len(qs) > 0 {
+		t.say(control.From{T: control.Usage, Limits: qs})
 	}
 }
 

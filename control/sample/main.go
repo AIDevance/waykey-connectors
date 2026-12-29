@@ -3,6 +3,8 @@
 //
 //	ask WHAT    asks for a permission, then goes on or not
 //	slow        works until it is stopped
+//	write N     writes N words, one after another
+//	fill N      the conversation is N percent full from now on
 //	fail        ends with the provider's limit
 //	crash       the block itself falls
 //	else        three steps, then the same words back
@@ -11,6 +13,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -34,7 +37,8 @@ func (s *sample) About(lang string, say func(control.From)) {
 		Models: []control.Model{{Name: control.Name{ID: "big", Name: "Big"}, Efforts: []string{"low", "high"}},
 			{Name: control.Name{ID: "small", Name: "Small"}}},
 		Rights:  []control.Name{n("all", "сам решает", "decides itself"), n("ask", "спрашивать", "asks")},
-		Actions: []control.Name{n("compact", "Сжать беседу", "Compact")}})
+		Actions: []control.Name{n(control.Compact, "Сжать беседу", "Compact"), n("clear", "Новая беседа", "New conversation")},
+		Tells:   []string{control.TellsFull, control.TellsLimits}})
 }
 
 func (s *sample) Open(o control.To, say func(control.From)) (control.Talk, error) {
@@ -93,8 +97,40 @@ func (t *talk) turn(id, text, model string, stop chan struct{}) {
 		t.say(control.From{T: control.End, ID: id, How: how, Why: why, Text: answer, Model: model,
 			Tokens: &control.Tokens{In: int64(len(text)), Out: int64(len(answer))}, Ms: time.Since(start).Milliseconds()})
 	}
+	fill := func(n int) {
+		t.say(control.From{T: control.Usage, Full: &n, Limits: []control.Quota{{ID: "hours", Name: "5 h", Used: 3, Renew: start.Add(5 * time.Hour).Unix()}}})
+	}
 	word, rest, _ := strings.Cut(text, " ")
 	switch word {
+	case "write":
+		n, _ := strconv.Atoi(rest)
+		var all strings.Builder
+		for i := range n {
+			w := fmt.Sprintf("word %d ", i+1)
+			all.WriteString(w)
+			t.say(control.From{T: control.Part, Text: w})
+			select {
+			case <-stop:
+				end(control.Stopped, "", "")
+				return
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+		t.say(control.From{T: control.Say, Text: all.String()})
+		end(control.Finished, "", all.String())
+	case "fill":
+		n, _ := strconv.Atoi(rest)
+		fill(n)
+		end(control.Finished, "", "")
+	case "command":
+		if strings.HasPrefix(rest, "clear") {
+			t.mu.Lock()
+			t.resume = fmt.Sprintf("sample-%d", time.Now().UnixNano())
+			t.say(control.From{T: control.Chat, State: control.Ready, Resume: t.resume})
+			t.mu.Unlock()
+		}
+		fill(1)
+		end(control.Finished, "", "")
 	case "ask":
 		ch := make(chan string, 1)
 		t.mu.Lock()

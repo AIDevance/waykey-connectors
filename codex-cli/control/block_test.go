@@ -129,6 +129,13 @@ func standin() {
 			out(`{"method":"item/started","params":{"threadId":"helper","turnId":"h","item":{"type":"commandExecution","id":"z","command":"not ours"}}}`)
 			switch text {
 			case "hold", "slow":
+			case "write":
+				out(`{"method":"account/rateLimits/updated","params":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":9,"windowDurationMins":300,"resetsAt":1798539600}}}}`)
+				out(`{"method":"account/rateLimits/updated","params":{"rateLimits":{"limitId":"another","primary":{"usedPercent":99,"windowDurationMins":300}}}}`)
+				out(`{"method":"item/agentMessage/delta","params":{"threadId":"helper","turnId":"h","itemId":"m","delta":"not ours"}}`)
+				for _, d := range []string{"Once ", "upon"} {
+					out(`{"method":"item/agentMessage/delta","params":{"threadId":"%s","turnId":"%s","itemId":"m","delta":"%s"}}`, thread, turn, d)
+				}
 			case "serve", "serve old": // a command that outlives its turn
 				if runs = `{"itemId":"p1","processId":"77"}`; text == "serve old" {
 					runs = "old"
@@ -190,6 +197,19 @@ type bench struct {
 	*testing.T
 	talk control.Talk
 	said chan control.From
+	use  chan control.From // «usage»: told beside the turns, whenever it is known
+}
+
+// used - the usage told next.
+func (b *bench) used() control.From {
+	b.Helper()
+	select {
+	case f := <-b.use:
+		return f
+	case <-time.After(30 * time.Second):
+		b.Fatal("no usage told")
+	}
+	panic("")
 }
 
 func open(t *testing.T, o control.To) *bench {
@@ -197,11 +217,17 @@ func open(t *testing.T, o control.To) *bench {
 	t.Setenv("WAYKEY_CONTROL_DATA", t.TempDir())
 	control.Keep(block, catalogue{Models: []control.Model{{Name: control.Name{ID: "gpt-6-luna", Name: "GPT-6-Luna"}}}})
 	exe, _ := os.Executable()
-	b := &bench{T: t, said: make(chan control.From, 200)}
+	b := &bench{T: t, said: make(chan control.From, 200), use: make(chan control.From, 200)}
 	if o.Folder == "" {
 		o.Folder = t.TempDir()
 	}
-	k, err := (&codex{exe: exe}).Open(o, func(f control.From) { b.said <- f })
+	k, err := (&codex{exe: exe}).Open(o, func(f control.From) {
+		if f.T == control.Usage {
+			b.use <- f
+			return
+		}
+		b.said <- f
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,6 +255,36 @@ func (b *bench) want(what string) control.From {
 		b.Fatal("nothing said, wanted ", what)
 	}
 	panic("")
+}
+
+// The words as they are written, and what is spent: read when the thread is there, renewed after - one that is not told
+// again stays; another service's limits are not this AI's.
+func TestTheWordsAndTheUsage(t *testing.T) {
+	b := open(t, control.To{Resume: "th-9"})
+	b.want("chat ready")
+	if f := b.used(); f.Full == nil || *f.Full != 30 {
+		t.Fatalf("%+v", f)
+	}
+	if f := b.used(); len(f.Limits) != 2 || f.Limits[0].Used != 7 || f.Limits[1].Used != 31 || f.Limits[1].Name != "7 days" {
+		t.Fatalf("%+v", f.Limits)
+	}
+	b.talk.Order("u1", "", "write")
+	b.want("begin")
+	b.want("taken")
+	if f := b.want("part"); f.Text != "Once " {
+		t.Fatal(f)
+	}
+	if f := b.want("part"); f.Text != "upon" {
+		t.Fatal(f)
+	}
+	if f := b.used(); len(f.Limits) != 2 || f.Limits[0].Used != 9 || f.Limits[0].Renew != 1798539600 || f.Limits[1].Used != 31 {
+		t.Fatalf("%+v", f.Limits)
+	}
+	b.talk.Stop()
+	b.want("end stopped")
+	if len(b.use) > 0 {
+		t.Fatalf("%+v", <-b.use)
+	}
 }
 
 func TestATurn(t *testing.T) {
@@ -435,10 +491,10 @@ func TestCommands(t *testing.T) {
 	b.talk.Order("c3", "clear", "")
 	b.want("begin")
 	b.want("taken")
-	b.want("end finished")
-	if f := b.want("chat ready"); f.Resume != "th-2" {
+	if f := b.want("chat ready"); f.Resume != "th-2" { // first: what comes after is of the new one, the command's end is not
 		t.Fatal(f)
 	}
+	b.want("end finished")
 	b.talk.Order("c4", "dance", "")
 	b.want("begin")
 	b.want("taken")

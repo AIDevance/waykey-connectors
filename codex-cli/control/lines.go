@@ -58,6 +58,7 @@ type event struct {
 		Window int64  `json:"modelContextWindow"`
 	} `json:"tokenUsage"`
 	Request json.RawMessage `json:"requestId"`
+	Delta   string          `json:"delta"`
 }
 
 func (t *talk) line(r *run, b []byte) {
@@ -94,6 +95,10 @@ func (t *talk) line(r *run, b []byte) {
 		}
 		return
 	}
+	if m.Method == "account/rateLimits/updated" { // of the account, not of a thread
+		t.limits(r, m.Params)
+		return
+	}
 	if e.Thread != t.thread || t.thread == "" { // a helper's own thread: its work is a step of ours
 		return
 	}
@@ -110,8 +115,16 @@ func (t *talk) line(r *run, b []byte) {
 		t.item(r, e.Item, false)
 	case "item/completed":
 		t.item(r, e.Item, true)
+	case "item/agentMessage/delta":
+		if r.turn != nil && e.Delta != "" {
+			t.say(control.From{T: control.Part, Text: e.Delta})
+		}
 	case "thread/tokenUsage/updated":
 		r.spent, r.last, r.window = e.Usage.Total, e.Usage.Last, e.Usage.Window
+		if r.window > 0 && r.last.All > 0 {
+			n := int(r.last.All * 100 / r.window)
+			t.say(control.From{T: control.Usage, Full: &n})
+		}
 	case "turn/completed":
 		if r.turn == nil { // one at a time in a thread. A review begins under one id and ends under another (0.157.0)
 			return
@@ -271,19 +284,8 @@ func (t *talk) full(r *run, limits json.RawMessage) string {
 		out[0] = fmt.Sprintf(t.c.t("Беседа заполнена на %d%%: %d тыс. из %d тыс. токенов", "The conversation is %d%% full: %dk of %dk tokens"),
 			r.last.All*100/r.window, r.last.All/1000, r.window/1000)
 	}
-	type window struct {
-		Used  int   `json:"usedPercent"`
-		Mins  int   `json:"windowDurationMins"`
-		Reset int64 `json:"resetsAt"`
-	}
-	var l struct {
-		Limits struct {
-			One *window `json:"primary"`
-			Two *window `json:"secondary"`
-		} `json:"rateLimits"`
-	}
-	_ = json.Unmarshal(limits, &l)
-	for _, w := range []*window{l.Limits.One, l.Limits.Two} {
+	t.limits(r, limits)
+	for _, w := range r.quotas {
 		if w == nil {
 			continue
 		}
@@ -294,6 +296,41 @@ func (t *talk) full(r *run, limits json.RawMessage) string {
 		out = append(out, s)
 	}
 	return strings.Join(out, "\n")
+}
+
+// quota - one of the account's limits as Codex tells it.
+type quota struct {
+	Used  int   `json:"usedPercent"`
+	Mins  int   `json:"windowDurationMins"`
+	Reset int64 `json:"resetsAt"`
+}
+
+// limits - the account's limits, read or renewed (one that is not in b stays as it was), told (t.mu held).
+func (t *talk) limits(r *run, b json.RawMessage) {
+	var l struct {
+		Limits struct {
+			ID  string `json:"limitId"`
+			One *quota `json:"primary"`
+			Two *quota `json:"secondary"`
+		} `json:"rateLimits"`
+	}
+	if json.Unmarshal(b, &l) != nil || l.Limits.ID != "" && l.Limits.ID != "codex" { // of another service of the account
+		return
+	}
+	for i, q := range []*quota{l.Limits.One, l.Limits.Two} {
+		if q != nil {
+			r.quotas[i] = q
+		}
+	}
+	var qs []control.Quota
+	for i, q := range r.quotas {
+		if q != nil {
+			qs = append(qs, control.Quota{ID: []string{"primary", "secondary"}[i], Name: t.span(q.Mins), Used: q.Used, Renew: q.Reset})
+		}
+	}
+	if len(qs) > 0 {
+		t.say(control.From{T: control.Usage, Limits: qs})
+	}
 }
 
 func (t *talk) span(mins int) string {

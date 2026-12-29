@@ -123,6 +123,26 @@ func (p *Proc) Kill() {
 // Errors - the end of what it said on its error output.
 func (p *Proc) Errors() string { return p.tail.String() }
 
+// Why - one line of the program's last words for a person: the last one that names an error, else the last one. Before it
+// there may be warnings.
+func (p *Proc) Why() string { return why(p.Errors()) }
+
+func why(said string) string {
+	last, named := "", ""
+	for l := range strings.Lines(said) {
+		if l = strings.TrimSpace(l); l == "" {
+			continue
+		}
+		if last = l; strings.Contains(strings.ToLower(l), "error") {
+			named = l
+		}
+	}
+	if named != "" {
+		return named
+	}
+	return last
+}
+
 // tail - the last 2 KB written.
 type tail struct {
 	mu sync.Mutex

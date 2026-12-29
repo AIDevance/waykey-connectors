@@ -102,7 +102,7 @@ func (c *codex) unsigned(k catalogue) string {
 
 func (c *codex) about(k catalogue, why string) control.From {
 	return control.From{Block: block, Version: version, AI: "Codex CLI", AIVer: k.Version, Ready: why == "", Why: why,
-		Models: k.Models, Actions: []control.Name{
+		Models: k.Models, Tells: []string{control.TellsFull, control.TellsLimits}, Actions: []control.Name{
 			{ID: "compact", Name: c.t("Сжать беседу", "Compact")},
 			{ID: "clear", Name: c.t("Новая беседа", "New conversation")},
 			{ID: "context", Name: c.t("Заполнение и лимиты", "How full it is, the limits")},
@@ -186,7 +186,7 @@ func ask(exe string) (k catalogue, err error) {
 		select {
 		case m, ok := <-got:
 			if !ok {
-				return k, errors.New(p.Errors())
+				return k, errors.New(p.Why())
 			}
 			if m.Error != nil {
 				return k, errors.New(m.Error.Message)

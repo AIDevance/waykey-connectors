@@ -105,7 +105,7 @@ func (c *claude) unsigned(k catalogue) string {
 
 func (c *claude) about(k catalogue, why string) control.From {
 	return control.From{Block: "claude-code", Version: version, AI: "Claude Code", AIVer: k.Version, Ready: why == "", Why: why,
-		Models: k.Models, Actions: []control.Name{
+		Models: k.Models, Tells: []string{control.TellsFull, control.TellsLimits}, Actions: []control.Name{
 			{ID: "compact", Name: c.t("Сжать беседу", "Compact"), Note: c.t("можно написать, что сохранить", "you may say what to keep")},
 			{ID: "clear", Name: c.t("Новая беседа", "New conversation")},
 			{ID: "context", Name: c.t("Заполнение беседы", "How full it is")},
@@ -185,7 +185,7 @@ func ask(exe string) (catalogue, error) {
 	select {
 	case t, ok := <-got:
 		if !ok {
-			return catalogue{}, fmt.Errorf("claude: %s", p.Errors())
+			return catalogue{}, fmt.Errorf("claude: %s", p.Why())
 		}
 		return t.catalogue(), nil
 	case <-time.After(2 * time.Minute):

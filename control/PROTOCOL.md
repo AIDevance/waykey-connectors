@@ -31,13 +31,15 @@ The same in Go, ready to use: `wire.go` (the lines), `serve.go` (the reading, th
 
 | `t` | Fields | Meaning |
 |---|---|---|
-| `about` | `v`: 1, `block`, `version`, `ai`, `aiver`, `ready`, `why`, `models`, `rights`, `actions` | The answer to `hello`, **at once**, with what you know; say it again when you know more. `ready` false - the AI is not here or not signed in, `why` tells the owner what to do. |
+| `about` | `v`: 1, `block`, `version`, `ai`, `aiver`, `ready`, `why`, `models`, `rights`, `actions`, `tells` | The answer to `hello`, **at once**, with what you know; say it again when you know more. `ready` false - the AI is not here or not signed in, `why` tells the owner what to do. `tells`: `full`, `limits` - what your `usage` will bring; what is not in it the host says is not told. |
 | `chat` | `chat`, `state`, `resume`, `why`, `busy` | `starting`; `ready` with `resume`; `closed` (`why`, when it was not asked for); `lost` - the AI no longer has the conversation of `resume`, the host opens a new one. `busy` - works of the AI that go on by themselves in the background. |
 | `taken` | `chat`, `id` | The AI has this order in its memory. |
 | `known` | `chat`, `id` | This order was given before and is not done again. |
 | `begin` | `chat`, `id`, `model` | A turn began. No `id` - the AI went on by itself. |
 | `act` | `chat`, `id`, `kind`, `title`, `text`, `state` | A step: `kind` is `read`, `edit`, `run`, `search`, `web`, `tool` or `think`; `title` - a line (a file, a command); `state` - `going`, then `ok`, `failed` or `refused` with the same `id`. |
-| `say` | `chat`, `text` | The AI's words on the way. |
+| `say` | `chat`, `text` | The AI's words on the way, whole. |
+| `part` | `chat`, `text` | More of the words being written now: `text` goes on from the `part` before it. The `say` (or the `end`) that has them whole takes their place. The host keeps what was written when the turn ends without that. |
+| `usage` | `chat`, `full`, `limits` | What is spent, as soon as you know it and each time it changes. `full` - how full the conversation is, in percent. `limits` - those of the account: `{"id":"five_hour","name":"5 hours","used":42,"renew":1798539600}`, `used` in percent, `renew` in unix seconds. What is not in the line stays as it was said before. |
 | `ask` | `chat`, `id`, `kind`, `title`, `text`, `what`, `options` | The AI waits for the owner. `kind`: `permission` (`what` - the kind of the step), `choice`, `plan`. The options of a permission: `allow`, others of yours, `deny` last. |
 | `askgone` | `chat`, `id` | The question is over without an answer. |
 | `end` | `chat`, `id`, `how`, `why`, `text`, `model`, `tokens`, `ms` | The turn is over: `finished`, `stopped`, `limit`, `login` or `broken`. `text` - the answer. `tokens`: `in`, `out`, `cache`. |
@@ -46,7 +48,8 @@ The same in Go, ready to use: `wire.go` (the lines), `serve.go` (the reading, th
 A model: `{"id":"opus","name":"Opus 5.5","note":"...","efforts":["low","high"]}`, no `efforts` - it takes none.
 A right and an action: `{"id":"ask","name":"asks","note":"about each change"}`. **The first right is the default, the
 last one is the most careful**: the host takes the last one by itself when nobody vouches for the owner's words. An
-action with the `id` `raw` is «a command as the AI's own program takes it».
+action with the `id` `raw` is «a command as the AI's own program takes it», one with the `id` `compact` makes the conversation
+shorter: the host offers it when the conversation is nearly full.
 
 ## What must hold
 
@@ -58,7 +61,9 @@ action with the `id` `raw` is «a command as the AI's own program takes it».
 4. What you started ends with you, also when you are killed. On Windows - a job object, elsewhere - a process group.
 5. A question still open when its turn ends is closed with `askgone` or by the `end`.
 6. You never answer a question for the owner, and never widen the rights they chose.
-7. You keep nothing of the account and write nothing into the AI's settings.
+7. A command that begins a new conversation says `chat` `ready` with the new `resume` **before** its `end`: the host keeps the
+   one before, and may open it again by its `resume` later.
+8. You keep nothing of the account and write nothing into the AI's settings.
 
 ## A short conversation
 

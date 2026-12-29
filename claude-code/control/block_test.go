@@ -76,6 +76,13 @@ func standin(dir string) {
 				out(`{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{}}}`, m.ID)
 				out(`{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_tools","usage":{}}`)
 				continue
+			case "get_context_usage":
+				if turn == "" { // an older one
+					out(`{"type":"control_response","response":{"subtype":"error","request_id":"%s","error":"Unsupported control request subtype"}}`, m.ID)
+				} else {
+					out(`{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"totalTokens":35570,"maxTokens":600000,"percentage":5.9}}}`, m.ID)
+				}
+				continue
 			case "set_model":
 				if m.Request["model"] == "none" {
 					out(`{"type":"control_response","response":{"subtype":"error","request_id":"%s","error":"Model 'none' not found"}}`, m.ID)
@@ -116,9 +123,22 @@ func standin(dir string) {
 				out(`{"type":"system","subtype":"task_started","task_id":"b2","is_backgrounded":true}`)
 				end(m.UUID, "it goes")
 				out(`{"type":"system","subtype":"task_notification","task_id":"b2","status":"completed"}`)
+			case "write":
+				out(`{"type":"stream_event","event":{"type":"message_start"},"parent_tool_use_id":null}`)
+				out(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"hm"}},"parent_tool_use_id":null}`)
+				out(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"a helper's"}},"parent_tool_use_id":"t9"}`)
+				for _, d := range []string{"Once ", "upon"} {
+					out(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":%q}},"parent_tool_use_id":null}`, d)
+				}
+				out(`{"type":"assistant","message":{"model":"claude-haiku-5-5","content":[{"type":"text","text":"Once upon"}]}}`)
+				out(`{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1798539600,"rateLimitType":"five_hour","unifiedWindows":{"seven_day":{"utilization":0.42,"resetsAt":1798783200},"five_hour":{"utilization":0.035,"resetsAt":1798539600}}}}`)
+				end(m.UUID, "Once upon")
 			case "slow", "deaf":
 				turn = text
 				out(tool, "Bash", `{"command":"sleep 99"}`)
+			case "die by words":
+				fmt.Println("API Error: no way out")
+				os.Exit(1)
 			case "die":
 				out(tool, "Read", `{"file_path":"a.txt"}`)
 				fmt.Fprintln(os.Stderr, "out of memory")
@@ -142,10 +162,23 @@ type bench struct {
 	c    *claude
 	talk control.Talk
 	said chan control.From
+	use  chan control.From // «usage»: told beside the turns, whenever it is known
+}
+
+// used - the usage told next.
+func (b *bench) used() control.From {
+	b.Helper()
+	select {
+	case f := <-b.use:
+		return f
+	case <-time.After(30 * time.Second):
+		b.Fatal("no usage told")
+	}
+	panic("")
 }
 
 func open(t *testing.T, o control.To) *bench {
-	b := &bench{T: t, dir: t.TempDir(), said: make(chan control.From, 200)}
+	b := &bench{T: t, dir: t.TempDir(), said: make(chan control.From, 200), use: make(chan control.From, 200)}
 	t.Setenv("STANDIN", b.dir)
 	t.Setenv("WAYKEY_CONTROL_DATA", b.dir)
 	exe, err := os.Executable()
@@ -156,7 +189,13 @@ func open(t *testing.T, o control.To) *bench {
 	if o.Folder == "" {
 		o.Folder = b.dir
 	}
-	if b.talk, err = b.c.Open(o, func(f control.From) { b.said <- f }); err != nil {
+	if b.talk, err = b.c.Open(o, func(f control.From) {
+		if f.T == control.Usage {
+			b.use <- f
+			return
+		}
+		b.said <- f
+	}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { b.talk.Close() })
@@ -226,6 +265,32 @@ func TestATurnWithAPermission(t *testing.T) {
 	b.talk.Answer(b.want("ask permission").ID, "deny", "")
 	b.want("act refused run")
 	b.want("end finished")
+}
+
+// The words as they are written, and what is spent.
+func TestTheWordsAndTheUsage(t *testing.T) {
+	b := open(t, control.To{})
+	b.want("chat starting")
+	b.want("chat ready")
+	b.talk.Order("u1", "", "write")
+	b.want("begin")
+	b.want("taken")
+	if f := b.want("part"); f.Text != "Once " {
+		t.Fatal(f)
+	}
+	if f := b.want("part"); f.Text != "upon" {
+		t.Fatal(f)
+	}
+	if f := b.want("say"); f.Text != "Once upon" {
+		t.Fatal(f)
+	}
+	b.want("end finished")
+	if f := b.used(); len(f.Limits) != 2 || f.Limits[0] != (control.Quota{ID: "five_hour", Name: "5 hours", Used: 4, Renew: 1798539600}) || f.Limits[1].Used != 42 {
+		t.Fatalf("%+v", f.Limits)
+	}
+	if f := b.used(); f.Full == nil || *f.Full != 6 || f.Limits != nil {
+		t.Fatalf("%+v", f)
+	}
 }
 
 func TestTheAIsQuestions(t *testing.T) {
@@ -307,6 +372,14 @@ func TestTheProgramFalls(t *testing.T) {
 		t.Fatal(f)
 	}
 	b.want("chat closed")
+	b.talk.Order("u2", "", "die by words") // nothing on its error output: its last plain line says why
+	b.want("chat starting")
+	b.want("chat ready")
+	b.want("begin")
+	b.want("taken")
+	if f := b.want("end broken"); f.Why != "API Error: no way out" {
+		t.Fatal(f)
+	}
 }
 
 func TestLimitKnownAndClear(t *testing.T) {

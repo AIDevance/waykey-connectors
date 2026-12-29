@@ -44,7 +44,9 @@ const (
 	Known   = "known"   // Chat, ID: this order was given before and is not done again
 	Begin   = "begin"   // Chat, ID, Model: a turn began; no ID - the AI went on by itself
 	Act     = "act"     // Chat, ID, Kind, Title, Text, State: a step of the work
-	Say     = "say"     // Chat, Text: the AI's words on the way
+	Say     = "say"     // Chat, Text: the AI's words on the way, whole
+	Part    = "part"    // Chat, Text: more of the words being written now; the Say or the End that has them whole takes their place
+	Usage   = "usage"   // Chat, Full, Limits: how full the conversation is and what is spent of the account's limits
 	End     = "end"     // Chat, ID, How, Why, Text, Model, Tokens, Ms: the turn is over, Text - the answer
 	Ask     = "ask"     // Chat, ID, Kind, Title, Text, Options: the AI waits for the owner
 	AskGone = "askgone" // Chat, ID: the question is over without an answer
@@ -93,6 +95,15 @@ const (
 // Raw - an action's ID by custom: Text is a command as the AI's own program takes it.
 const Raw = "raw"
 
+// Compact - the ID by custom of the action that makes the conversation shorter: offered when it is nearly full.
+const Compact = "compact"
+
+// What a block's Usage tells (From.Tells).
+const (
+	TellsFull   = "full"
+	TellsLimits = "limits"
+)
+
 // When a change takes effect (From.When).
 const (
 	Now  = "now"
@@ -119,20 +130,29 @@ type Tokens struct {
 	Cache int64 `json:"cache,omitempty"`
 }
 
+// Quota - one of the account's limits: how much of it is used.
+type Quota struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Used  int    `json:"used"`            // percent
+	Renew int64  `json:"renew,omitempty"` // when it is renewed, unix seconds
+}
+
 // From - a line from the block.
 type From struct {
 	T string `json:"t"`
 
 	// About
-	V       int     `json:"v,omitempty"`
-	Block   string  `json:"block,omitempty"`   // the block's own name: «claude-code»
-	Version string  `json:"version,omitempty"` // the block's
-	AI      string  `json:"ai,omitempty"`      // «Claude Code»
-	AIVer   string  `json:"aiver,omitempty"`
-	Ready   bool    `json:"ready,omitempty"` // the AI is here and signed in; false - Why
-	Models  []Model `json:"models,omitempty"`
-	Rights  []Name  `json:"rights,omitempty"`  // the first one is the default, the last one the most careful
-	Actions []Name  `json:"actions,omitempty"` // the AI's commands (Order with Option)
+	V       int      `json:"v,omitempty"`
+	Block   string   `json:"block,omitempty"`   // the block's own name: «claude-code»
+	Version string   `json:"version,omitempty"` // the block's
+	AI      string   `json:"ai,omitempty"`      // «Claude Code»
+	AIVer   string   `json:"aiver,omitempty"`
+	Ready   bool     `json:"ready,omitempty"` // the AI is here and signed in; false - Why
+	Models  []Model  `json:"models,omitempty"`
+	Rights  []Name   `json:"rights,omitempty"`  // the first one is the default, the last one the most careful
+	Actions []Name   `json:"actions,omitempty"` // the AI's commands (Order with Option)
+	Tells   []string `json:"tells,omitempty"`   // what its Usage tells: TellsFull, TellsLimits
 
 	Chat    string  `json:"chat,omitempty"`
 	ID      string  `json:"id,omitempty"`
@@ -151,4 +171,6 @@ type From struct {
 	Ms      int64   `json:"ms,omitempty"`
 	What    string  `json:"what,omitempty"`
 	When    string  `json:"when,omitempty"`
+	Full    *int    `json:"full,omitempty"`   // Usage: percent; none - as said before
+	Limits  []Quota `json:"limits,omitempty"` // Usage: none - as said before
 }
