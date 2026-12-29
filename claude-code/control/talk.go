@@ -59,6 +59,7 @@ type turn struct {
 	id    string
 	model string
 	begun time.Time
+	mute  bool // the conversation was made shorter, and nothing has been said since
 }
 
 func (c *claude) Open(o control.To, say func(control.From)) (control.Talk, error) {

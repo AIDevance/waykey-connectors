@@ -184,6 +184,10 @@ func (t *talk) system(r *run, m line) {
 		} else if r.turn.model == "" {
 			r.turn.model = m.Model
 		}
+	case "compact_boundary":
+		if r.turn != nil {
+			r.turn.mute = true
+		}
 	case "task_started", "task_updated": // a command goes on by itself from its start, or is let go on by itself later
 		if m.Background || m.Patch.Background {
 			r.busy[m.Task] = true
@@ -263,6 +267,9 @@ func (t *talk) words(r *run, m line) {
 	for _, p := range ps {
 		switch {
 		case p.Type == "text" && m.Parent == "" && m.Error == "" && strings.TrimSpace(p.Text) != "":
+			if r.turn != nil {
+				r.turn.mute = false
+			}
 			t.say(control.From{T: control.Say, Text: full(p.Text)})
 		case p.Type == "tool_use" && p.Name != "AskUserQuestion" && p.Name != "ExitPlanMode":
 			a := t.act(p.Name, p.Input)
@@ -325,6 +332,9 @@ func (t *talk) result(r *run, m line) {
 		} else if r.limit {
 			f.How = control.Limit
 		}
+	}
+	if r.turn.mute && f.How == control.Finished { // of a conversation taken up again it tells its last words of before (2.1.358)
+		f.Text = ""
 	}
 	t.finish(r, f)
 }

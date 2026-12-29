@@ -117,6 +117,9 @@ func standin(dir string) {
 				out(`{"type":"control_request","request_id":"q1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"npm test"},"tool_use_id":"t1","permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"npm test"}],"behavior":"allow","destination":"localSettings"},{"type":"setMode","mode":"acceptEdits","destination":"session"}]}}`)
 			case "choose":
 				out(`{"type":"control_request","request_id":"q2","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","tool_use_id":"t1","input":{"questions":[{"question":"Tea or coffee?","options":[{"label":"Tea"},{"label":"Coffee"}]},{"question":"Milk?","options":[{"label":"Yes"},{"label":"No"}]}]}}}`)
+			case "/compact keep the plan": // taken up again, it ends with what was said before
+				out(`{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual"}}`)
+				end(m.UUID, "an old answer")
 			case "behind": // a command it leaves to go on by itself; the first one is an ordinary one
 				out(`{"type":"system","subtype":"task_started","task_id":"b1","is_backgrounded":false}`)
 				out(`{"type":"system","subtype":"task_notification","task_id":"b1","status":"completed"}`)
@@ -425,6 +428,9 @@ func TestWorksInTheBackground(t *testing.T) {
 	b.talk.Order("u3", "compact", "keep the plan")
 	b.want("begin")
 	b.want("taken")
+	if f := b.want("end finished"); f.Text != "" {
+		t.Fatal("an answer of before told again: ", f.Text)
+	}
 	if h := b.heard(); !strings.Contains(h, "order /usage now") || !strings.Contains(h, "order /compact keep the plan") {
 		t.Fatal(h)
 	}
