@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/AIDevance/waykey-connectors/control"
@@ -16,10 +18,16 @@ type asked struct {
 }
 
 type params struct {
-	Item      string `json:"itemId"`
-	Command   string `json:"command"`
-	Reason    string `json:"reason"`
-	Message   string `json:"message"` // an MCP server's question
+	Item    string `json:"itemId"`
+	Command string `json:"command"`
+	Reason  string `json:"reason"`
+	Message string `json:"message"` // an MCP server's question
+	Server  string `json:"serverName"`
+	Meta    struct {
+		Kind    string          `json:"codex_approval_kind"` // toolCall: Codex itself asks, may a tool of the server be used
+		Args    json.RawMessage `json:"tool_params"`
+		Persist json.RawMessage `json:"persist"`
+	} `json:"_meta"`
 	Mode      string `json:"mode"`
 	URL       string `json:"url"`
 	Questions []struct {
@@ -48,7 +56,11 @@ const (
 	askMore    = "item/permissions/requestApproval"
 	askChoice  = "item/tool/requestUserInput"
 	askServer  = "mcpServer/elicitation/request"
+
+	toolCall = "mcp_tool_call"
 )
+
+var toolOf = regexp.MustCompile(`run tool "([^"]+)"`)
 
 // asked - Codex waits for an answer (t.mu held).
 func (t *talk) asked(r *run, m line) {
@@ -63,6 +75,10 @@ func (t *talk) asked(r *run, m line) {
 		c := bare(p.Command)
 		if len(p.Actions) == 1 && p.Actions[0].Command != "" {
 			c = p.Actions[0].Command
+		}
+		if control.Waits(c, control.Dir()) { // Waykey's own waiting for an answer
+			t.reply(r, a, map[string]any{"decision": "accept"})
+			return
 		}
 		if f.What, f.Title = control.Run, control.Cut(first(c), 90); p.Network != nil && p.Network.Host != "" {
 			f.What, f.Title = control.Web, p.Network.Host
@@ -93,7 +109,19 @@ func (t *talk) asked(r *run, m line) {
 			return
 		}
 		f.Title = p.Message
-		f.Options = append(f.Options[:1:1], f.Options[2])
+		tool := toolOf.FindStringSubmatch(p.Message)
+		if p.Meta.Kind != toolCall || p.Server == "" || tool == nil {
+			f.Options = append(f.Options[:1:1], f.Options[2])
+			break
+		}
+		if p.Server == "waykey" && slices.Contains(control.Looks, tool[1]) {
+			t.reply(r, a, map[string]any{"action": "accept", "content": map[string]any{}})
+			return
+		}
+		f.Title, f.Text = control.Served(p.Server, tool[1], p.Meta.Args, t.c.t)
+		if !strings.Contains(string(p.Meta.Persist), `"session"`) {
+			f.Options = append(f.Options[:1:1], f.Options[2])
+		}
 	default:
 		t.put(r, map[string]any{"id": m.ID, "error": map[string]any{"code": -32601, "message": "not supported by this client"}})
 		return
@@ -157,6 +185,8 @@ func (t *talk) Answer(id, option, text string) {
 	case askServer:
 		if option == "deny" {
 			t.reply(r, a, map[string]any{"action": "decline"})
+		} else if option == "chat" {
+			t.reply(r, a, map[string]any{"action": "accept", "content": map[string]any{}, "_meta": map[string]any{"persist": "session"}})
 		} else {
 			t.reply(r, a, map[string]any{"action": "accept", "content": map[string]any{}})
 		}

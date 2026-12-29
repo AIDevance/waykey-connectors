@@ -115,6 +115,13 @@ func standin(dir string) {
 			case "run":
 				out(tool, "Bash", `{"command":"npm test","description":"Run the tests"}`)
 				out(`{"type":"control_request","request_id":"q1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"npm test"},"tool_use_id":"t1","permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"npm test"}],"behavior":"allow","destination":"localSettings"},{"type":"setMode","mode":"acceptEdits","destination":"session"}]}}`)
+			case "wait", "waits": // Waykey's own waiting; the same with something behind it
+				c := os.Getenv("LOCALAPPDATA") + `\Waykey\waykey.exe wait --known`
+				if text == "waits" {
+					c += "; rm x"
+				}
+				in, _ := json.Marshal(map[string]string{"command": c})
+				out(`{"type":"control_request","request_id":"q1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":%s,"tool_use_id":"t1"}}`, in)
 			case "choose":
 				out(`{"type":"control_request","request_id":"q2","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","tool_use_id":"t1","input":{"questions":[{"question":"Tea or coffee?","options":[{"label":"Tea"},{"label":"Coffee"}]},{"question":"Milk?","options":[{"label":"Yes"},{"label":"No"}]}]}}}`)
 			case "/compact keep the plan": // taken up again, it ends with what was said before
@@ -268,6 +275,44 @@ func TestATurnWithAPermission(t *testing.T) {
 	b.talk.Answer(b.want("ask permission").ID, "deny", "")
 	b.want("act refused run")
 	b.want("end finished")
+}
+
+// The owner 29.12.2026 («Согласен»): the AI asks before it sends in Waykey, not to look nor to wait for an answer.
+func TestLookingInWaykeyIsNotAsked(t *testing.T) {
+	b := open(t, control.To{Rights: "ask"})
+	b.want("chat starting")
+	b.want("chat ready")
+	h := b.heard()
+	if !strings.Contains(h, "mcp__waykey__waykey_contacts") || strings.Contains(h, "mcp__waykey__waykey_send") {
+		t.Fatalf("allowed: %s", h)
+	}
+	b.talk.Order("u1", "", "wait")
+	b.want("begin")
+	b.want("taken")
+	b.want("end finished")
+	b.talk.Order("u2", "", "waits")
+	b.want("begin")
+	b.want("taken")
+	b.talk.Answer(b.want("ask permission").ID, "deny", "")
+	b.want("end finished")
+}
+
+func TestStepsInPlainWords(t *testing.T) {
+	home, _ := os.UserHomeDir()
+	k := &talk{c: &claude{}, folder: filepath.Join(home, "work")}
+	path := func(p ...string) string {
+		b, _ := json.Marshal(map[string]string{"file_path": filepath.Join(p...)})
+		return string(b)
+	}
+	for _, x := range [][3]string{
+		{"Read", path(home, "work", "a.txt"), "a.txt"}, {"Read", path(home, "other", "a.txt"), "~" + string(filepath.Separator) + filepath.Join("other", "a.txt")},
+		{"Read", path(home, "x", "tasks", "b1.output"), "a background job's output"}, {"ToolSearch", `{"query":"x"}`, "looking for a tool"},
+		{"mcp__waykey__waykey_send", `{"to":"TJND-MWRW","text":"Hi"}`, "a message in Waykey: TJND-MWRW"},
+	} {
+		if f := k.act(x[0], json.RawMessage(x[1])); f.Title != x[2] {
+			t.Errorf("%s %s: %q", x[0], x[1], f.Title)
+		}
+	}
 }
 
 // The words as they are written, and what is spent.

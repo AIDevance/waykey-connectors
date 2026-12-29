@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -356,9 +357,17 @@ func (t *talk) act(tool string, input json.RawMessage) control.From {
 		in.File = in.Notebook
 	}
 	f := control.From{Kind: control.Tool, Title: tool}
+	if server, name, ok := strings.Cut(strings.TrimPrefix(tool, "mcp__"), "__"); ok && strings.HasPrefix(tool, "mcp__") {
+		f.Title, f.Text = control.Served(server, name, input, t.c.t)
+	}
 	switch tool {
+	case "ToolSearch":
+		f.Title = t.c.t("поиск нужного инструмента", "looking for a tool")
 	case "Read":
 		f.Kind, f.Title = control.Read, control.Short(t.folder, in.File)
+		if d := filepath.Dir(in.File); filepath.Base(d) == "tasks" && filepath.Ext(in.File) == ".output" { // the program's own file
+			f.Title = t.c.t("ответ фоновой работы", "a background job's output")
+		}
 	case "Edit", "Write", "MultiEdit", "NotebookEdit":
 		f.Kind, f.Title = control.Edit, control.Short(t.folder, in.File)
 	case "Bash", "PowerShell":

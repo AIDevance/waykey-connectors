@@ -32,6 +32,11 @@ func Short(folder, p string) string {
 	if r, err := filepath.Rel(folder, p); err == nil && !strings.HasPrefix(r, "..") {
 		return r
 	}
+	if home, err := os.UserHomeDir(); err == nil { // not the whole way to it, nor the person's name
+		if r, err := filepath.Rel(home, p); err == nil && !strings.HasPrefix(r, "..") {
+			return "~" + string(filepath.Separator) + r
+		}
+	}
 	return p
 }
 

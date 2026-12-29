@@ -81,7 +81,8 @@ func (c *claude) Open(o control.To, say func(control.From)) (control.Talk, error
 // start - the program begins (t.mu held).
 func (t *talk) start() error {
 	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-		"--replay-user-messages", "--include-partial-messages", "--permission-prompt-tool", "stdio", "--permission-mode", modes[t.rights]}
+		"--replay-user-messages", "--include-partial-messages", "--permission-prompt-tool", "stdio", "--permission-mode", modes[t.rights],
+		"--allowedTools", "mcp__waykey__" + strings.Join(control.Looks, ",mcp__waykey__")}
 	if t.model != "" {
 		args = append(args, "--model", t.model)
 	}

@@ -31,12 +31,13 @@ type item struct {
 		Path string `json:"path"`
 		Diff string `json:"diff"`
 	} `json:"changes"`
-	Server string `json:"server"`
-	Tool   string `json:"tool"`
-	Query  string `json:"query"`
-	Path   string `json:"path"`
-	Prompt string `json:"prompt"`
-	Review string `json:"review"`
+	Server string          `json:"server"`
+	Tool   string          `json:"tool"`
+	Args   json.RawMessage `json:"arguments"`
+	Query  string          `json:"query"`
+	Path   string          `json:"path"`
+	Prompt string          `json:"prompt"`
+	Review string          `json:"review"`
 }
 
 type event struct {
@@ -247,7 +248,10 @@ func (t *talk) act(i item) control.From {
 		}
 		f.Title, f.Text = strings.Join(names, ", "), strings.Join(diffs, "\n")
 	case "mcpToolCall", "dynamicToolCall":
-		f.Title = strings.Trim(i.Server+" "+i.Tool, " ")
+		f.Title, f.Text = control.Served(i.Server, i.Tool, i.Args, t.c.t)
+		if i.Server == "" {
+			f.Title, f.Text = i.Tool, ""
+		}
 	case "collabAgentToolCall":
 		f.Title = t.c.t("помощник", "a helper")
 		if i.Prompt != "" {
@@ -296,7 +300,7 @@ func (t *talk) full(r *run, limits json.RawMessage) string {
 		if w == nil {
 			continue
 		}
-		s := fmt.Sprintf(t.c.t("Лимит на %s: израсходовано %d%%", "The limit of %s: %d%% used"), t.span(w.Mins), w.Used)
+		s := fmt.Sprintf(t.c.t("Лимит, %s: израсходовано %d%%", "The limit, %s: %d%% used"), t.span(w.Mins), w.Used)
 		if w.Reset > 0 {
 			s += t.c.t(", обновится ", ", renewed ") + time.Unix(w.Reset, 0).Format("02.01 15:04")
 		}
@@ -341,6 +345,12 @@ func (t *talk) limits(r *run, b json.RawMessage) {
 }
 
 func (t *talk) span(mins int) string {
+	switch mins { // the two there are, in the words Claude Code's block says them
+	case 300:
+		return t.c.t("5 часов", "5 hours")
+	case 7 * 1440:
+		return t.c.t("неделя", "a week")
+	}
 	if mins >= 1440 {
 		return fmt.Sprintf(t.c.t("%d дн.", "%d days"), mins/1440)
 	}

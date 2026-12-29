@@ -58,6 +58,14 @@ func (t *talk) asked(r *run, id string, q request) {
 			Text: in.Plan, Options: []control.Name{{ID: "allow", Name: t.c.t("Согласен", "Go on")}, {ID: "deny", Name: t.c.t("Не так", "Not so")}}})
 		return
 	}
+	if q.Tool == "Bash" || q.Tool == "PowerShell" {
+		in := map[string]any{}
+		_ = json.Unmarshal(q.Input, &in)
+		if c, _ := in["command"].(string); control.Waits(c, control.Dir()) {
+			t.reply(r, id, map[string]any{"behavior": "allow", "updatedInput": in})
+			return
+		}
+	}
 	step := t.act(q.Tool, q.Input)
 	opts := []control.Name{{ID: "allow", Name: t.c.t("Разрешить", "Allow")}}
 	if rules(q.Suggestions) != nil {

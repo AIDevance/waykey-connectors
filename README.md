@@ -22,8 +22,8 @@ itself is the same for all of them.
 
 | AI | Plugin | Version |
 |---|---|---|
-| Claude Code | [claude-code/control](claude-code/control) | 1.2.1 |
-| Codex CLI | [codex-cli/control](codex-cli/control) | 1.2.0 |
+| Claude Code | [claude-code/control](claude-code/control) | 1.2.2 |
+| Codex CLI | [codex-cli/control](codex-cli/control) | 1.2.1 |
 
 Put one in: Waykey → «⋮» → «Add an agent…» → «Download». Waykey takes it from this repository's releases and checks
 the signature.

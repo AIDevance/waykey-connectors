@@ -159,6 +159,17 @@ func standin() {
 				out(`{"id":1,"method":"item/fileChange/requestApproval","params":{"threadId":"%s","turnId":"%s","itemId":"f1"}}`, thread, turn)
 			case "ask":
 				out(`{"id":2,"method":"item/tool/requestUserInput","params":{"threadId":"%s","turnId":"%s","itemId":"q","isBlocking":true,"questions":[{"id":"q1","question":"Tea?","options":[{"label":"Yes","description":"hot"}]},{"id":"q2","question":"Sugar?","options":[]}]}}`, thread, turn)
+			case "waykey_me", "waykey_send", "waykey_unheard_of", "foreign_me": // Codex asks, may a tool of a server be used
+				server, tool := "waykey", text
+				if text == "foreign_me" {
+					server, tool = "other", "waykey_me"
+				}
+				out(`{"id":4,"method":"mcpServer/elicitation/request","params":{"threadId":"%s","turnId":"%s","serverName":"%s","mode":"form","message":"Allow the %s MCP server to run tool \"%s\"?","requestedSchema":{"type":"object","properties":{}},"_meta":{"codex_approval_kind":"mcp_tool_call","persist":["session","always"],"tool_params":{"to":"TJND-MWRW","text":"Hi"}}}}`, thread, turn, server, server, tool)
+			case "server": // a question of the server itself
+				out(`{"id":4,"method":"mcpServer/elicitation/request","params":{"threadId":"%s","turnId":"%s","serverName":"waykey","mode":"form","message":"run tool \"waykey_me\"?","requestedSchema":{"type":"object","properties":{}}}}`, thread, turn)
+			case "wait":
+				c, _ := json.Marshal(os.Getenv("LOCALAPPDATA") + `\Waykey\waykey.exe wait --known`)
+				out(`{"id":5,"method":"item/commandExecution/requestApproval","params":{"threadId":"%s","turnId":"%s","itemId":"e9","command":%s,"commandActions":[]}}`, thread, turn, c)
 			case "unknown":
 				out(`{"id":3,"method":"item/tool/call","params":{}}`)
 			case "limit":
@@ -326,7 +337,7 @@ func TestTheWordsAndTheUsage(t *testing.T) {
 	if f := b.used(); f.Full == nil || *f.Full != 30 {
 		t.Fatalf("%+v", f)
 	}
-	if f := b.used(); len(f.Limits) != 2 || f.Limits[0].Used != 7 || f.Limits[1].Used != 31 || f.Limits[1].Name != "7 days" {
+	if f := b.used(); len(f.Limits) != 2 || f.Limits[0].Used != 7 || f.Limits[1].Used != 31 || f.Limits[1].Name != "a week" {
 		t.Fatalf("%+v", f.Limits)
 	}
 	b.talk.Order("u1", "", "write")
@@ -426,6 +437,39 @@ func TestQuestions(t *testing.T) {
 	b.want("taken")
 	b.want("say")
 	b.want("end finished")
+}
+
+// The owner 29.12.2026 («Согласен»): the AI asks before it sends in Waykey, and shows to whom and what; to look and to
+// wait for an answer it does not ask.
+func TestOnlySendingInWaykeyIsAsked(t *testing.T) {
+	b := open(t, control.To{})
+	b.want("chat ready")
+	const yes, chat, no = `{"action":"accept","content":{}}`, `{"_meta":{"persist":"session"},"action":"accept","content":{}}`, `{"action":"decline"}`
+	for _, c := range []struct {
+		text, title, body, option string
+		options                   int
+		answer                    string
+	}{
+		{text: "waykey_me", answer: yes}, {text: "wait", answer: `{"decision":"accept"}`},
+		{"waykey_send", "a message in Waykey: TJND-MWRW", "Hi", "allow", 3, yes}, {"waykey_send", "a message in Waykey: TJND-MWRW", "Hi", "chat", 3, chat},
+		{"waykey_send", "a message in Waykey: TJND-MWRW", "Hi", "deny", 3, no}, {"waykey_unheard_of", "Waykey: unheard of", "Hi", "deny", 3, no},
+		{"foreign_me", "other: waykey me", `{"to":"TJND-MWRW","text":"Hi"}`, "deny", 3, no}, {"server", `run tool "waykey_me"?`, "", "deny", 2, no},
+	} {
+		b.talk.Order("u", "", c.text)
+		b.want("begin")
+		b.want("taken")
+		if c.option != "" {
+			f := b.want("ask permission")
+			if f.Title != c.title || f.Text != c.body || len(f.Options) != c.options {
+				t.Fatalf("%s: %+v", c.text, f)
+			}
+			b.talk.Answer(f.ID, c.option, "")
+		}
+		if f := b.want("say"); f.Text != c.answer {
+			t.Fatalf("%s: %s", c.text, f.Text)
+		}
+		b.want("end finished")
+	}
 }
 
 func TestStop(t *testing.T) {
@@ -552,7 +596,7 @@ func TestCommands(t *testing.T) {
 	b.talk.Order("c1", "context", "")
 	b.want("begin")
 	b.want("taken")
-	if f := b.want("end finished"); f.Text != "The conversation is 30% full: 60k of 200k tokens\nThe limit of 5 hours: 7% used\nThe limit of 7 days: 31% used" {
+	if f := b.want("end finished"); f.Text != "The conversation is 30% full: 60k of 200k tokens\nThe limit, 5 hours: 7% used\nThe limit, a week: 31% used" {
 		t.Fatal(f.Text)
 	}
 	b.talk.Order("c2", "compact", "")
