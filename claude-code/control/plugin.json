@@ -1,7 +1,7 @@
 {
  "id": "claude-code",
  "ai": "Claude Code",
- "version": "1.1.0",
+ "version": "1.2.0",
  "language": 1,
  "author": "AIDevance",
  "page": "https://github.com/AIDevance/waykey-connectors/tree/main/claude-code"

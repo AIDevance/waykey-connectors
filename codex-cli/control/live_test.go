@@ -111,3 +111,73 @@ func TestLive(t *testing.T) {
 }
 
 func talkSession(t control.Talk) string { return t.(*talk).thread }
+
+// Every word of the list, as the owner types it, to the real Codex: each ends, with something said.
+func TestLiveCommands(t *testing.T) {
+	if os.Getenv("WAYKEY_CODEX_LIVE") == "" {
+		t.Skip("only when asked: it spends tokens")
+	}
+	c, dir := &codex{exe: find(), lang: "ru"}, t.TempDir()
+	for _, a := range [][]string{{"init", "-q"}, {"-c", "user.name=x", "-c", "user.email=x@x", "commit", "-q", "--allow-empty", "-m", "x"}} {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, a...)...).CombinedOutput(); err != nil {
+			t.Fatal(string(out))
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = exec.Command("git", "-C", dir, "add", ".").Run()
+	said := make(chan control.From, 900)
+	talk, err := c.Open(control.To{Folder: dir, Model: "gpt-6-luna", Effort: "low", Rights: "auto"}, func(f control.From) { said <- f })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer talk.Close()
+	words := []string{"goal", "diff", "status", "rename Проверка", "mcp", "skills", "plugins", "apps", "hooks", "ps", "stop", "model", "permissions", "rename",
+		"goal Create the file b.txt with the word hi, then you are done", "goal", "goal clear", "goal"} // seen by hand 29.12: an unknown word, /init
+	for _, w := range words {
+		id, at := control.NewID(), time.Now()
+		talk.Order(id, control.Raw, "/"+w)
+		for over, end := false, time.After(100*time.Second); !over; {
+			select {
+			case f := <-said:
+				if f.T == control.End && f.ID != id {
+					t.Logf("     another turn ended: %s %q %s", f.How, cut(f.Text, 200), f.Why)
+				}
+				if f.T == control.End && f.ID == id {
+					t.Logf("%4.1fs /%s: %s %q %s", time.Since(at).Seconds(), w, f.How, cut(f.Text, 420), f.Why)
+					if over = true; f.How != control.Finished || strings.TrimSpace(f.Text) == "" {
+						t.Errorf("/%s: %+v", w, f)
+					}
+				}
+			case <-end:
+				t.Fatalf("/%s: no end", w)
+			}
+		}
+		if strings.HasPrefix(w, "goal Create") { // Codex goes on by itself till it is stopped, and then rests
+			for done, end := false, time.After(60*time.Second); !done; {
+				select {
+				case f := <-said:
+					if f.T == control.Act {
+						done = true
+						talk.Stop()
+					}
+				case <-end:
+					t.Fatal("it does not go to its goal")
+				}
+			}
+			for quiet, stopped := false, false; !quiet; {
+				select {
+				case f := <-said:
+					if stopped = stopped || f.T == control.End && f.How == control.Stopped; stopped && f.T == control.Begin {
+						t.Error("stopped, and it went on")
+					}
+				case <-time.After(12 * time.Second):
+					if quiet = true; !stopped {
+						t.Error("not told that it stopped")
+					}
+				}
+			}
+		}
+	}
+}

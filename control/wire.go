@@ -117,6 +117,14 @@ type Name struct {
 	Note string `json:"note,omitempty"`
 }
 
+// Command - a command of the AI's own program, as its window takes it after «/»: ID is the word, Hint - what is written
+// after it, Note - what it does. It is ordered as Raw.
+type Command struct {
+	ID   string `json:"id"`
+	Hint string `json:"hint,omitempty"`
+	Note string `json:"note,omitempty"`
+}
+
 // Model - one of the AI's models with the efforts it takes (none - the effort is not chosen).
 type Model struct {
 	Name
@@ -143,16 +151,18 @@ type From struct {
 	T string `json:"t"`
 
 	// About
-	V       int      `json:"v,omitempty"`
-	Block   string   `json:"block,omitempty"`   // the block's own name: «claude-code»
-	Version string   `json:"version,omitempty"` // the block's
-	AI      string   `json:"ai,omitempty"`      // «Claude Code»
-	AIVer   string   `json:"aiver,omitempty"`
-	Ready   bool     `json:"ready,omitempty"` // the AI is here and signed in; false - Why
-	Models  []Model  `json:"models,omitempty"`
-	Rights  []Name   `json:"rights,omitempty"`  // the first one is the default, the last one the most careful
-	Actions []Name   `json:"actions,omitempty"` // the AI's commands (Order with Option)
-	Tells   []string `json:"tells,omitempty"`   // what its Usage tells: TellsFull, TellsLimits
+	V       int     `json:"v,omitempty"`
+	Block   string  `json:"block,omitempty"`   // the block's own name: «claude-code»
+	Version string  `json:"version,omitempty"` // the block's
+	AI      string  `json:"ai,omitempty"`      // «Claude Code»
+	AIVer   string  `json:"aiver,omitempty"`
+	Ready   bool    `json:"ready,omitempty"` // the AI is here and signed in; false - Why
+	Models  []Model `json:"models,omitempty"`
+	Rights  []Name  `json:"rights,omitempty"`  // the first one is the default, the last one the most careful
+	Actions []Name  `json:"actions,omitempty"` // the AI's commands (Order with Option)
+	// Commands - all the commands of the AI's own program (Order with Raw), for the list over the field
+	Commands []Command `json:"commands,omitempty"`
+	Tells    []string  `json:"tells,omitempty"` // what its Usage tells: TellsFull, TellsLimits
 
 	Chat    string  `json:"chat,omitempty"`
 	ID      string  `json:"id,omitempty"`

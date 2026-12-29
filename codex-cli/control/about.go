@@ -107,7 +107,9 @@ func (c *codex) about(k catalogue, why string) control.From {
 			{ID: "clear", Name: c.t("Новая беседа", "New conversation")},
 			{ID: "context", Name: c.t("Заполнение и лимиты", "How full it is, the limits")},
 			{ID: "review", Name: c.t("Проверить изменения", "Review the changes"),
-				Note: c.t("ещё не записанные в Git; можно написать, на что смотреть", "not committed to Git yet; you may say what to look at")}},
+				Note: c.t("ещё не записанные в Git; можно написать, на что смотреть", "not committed to Git yet; you may say what to look at")},
+			{ID: control.Raw, Name: c.t("Своя команда", "Another command"), Note: c.t("как в Codex, например /mcp", "as in Codex, such as /mcp")}},
+		Commands: c.commands(),
 		Rights: []control.Name{
 			{ID: "auto", Name: c.t("сам решает в папке", "decides itself in the folder"),
 				Note: c.t("спрашивает, когда нужно выйти из папки или в интернет", "asks when it needs to leave the folder or go online")},

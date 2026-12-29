@@ -36,6 +36,7 @@ func standin() {
 		out(`{"id":%s,"result":{"turn":{"id":"%s"}}}`, id, turn)
 		out(`{"method":"turn/started","params":{"threadId":"%s","turn":{"id":"%s","status":"inProgress"}}}`, thread, turn)
 	}
+	goal, status := "", ""
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(nil, 4<<20)
 	for sc.Scan() {
@@ -49,6 +50,8 @@ func standin() {
 				Model    string `json:"model"`
 				Effort   string `json:"effort"`
 				Approval string `json:"approvalPolicy"`
+				Goal     string `json:"objective"`
+				Status   string `json:"status"`
 				Input    []struct{ Text string }
 			} `json:"params"`
 		}
@@ -102,6 +105,9 @@ func standin() {
 			}
 			out(`{"id":%s,"result":{}}`, m.ID)
 			over("interrupted", "null")
+			if status == "active" { // to its goal by itself, turn after turn
+				begin(json.RawMessage("null"))
+			}
 		case "thread/backgroundTerminals/list":
 			if runs == "old" {
 				out(`{"id":%s,"error":{"code":-32600,"message":"unknown method"}}`, m.ID)
@@ -167,6 +173,27 @@ func standin() {
 				item("completed", fmt.Sprintf(`{"type":"agentMessage","id":"m","text":"%s %s %s"}`, p.Model, p.Effort, p.Approval))
 				over("completed", "null")
 			}
+		case "mcpServerStatus/list":
+			out(`{"id":%s,"result":{"data":[{"name":"files","tools":{"read":{},"write":{}}},{"name":"bad","tools":{},"toolsError":"not started"}]}}`, m.ID)
+		case "thread/goal/get":
+			if goal == "" {
+				out(`{"id":%s,"result":{"goal":null}}`, m.ID)
+				continue
+			}
+			out(`{"id":%s,"result":{"goal":{"objective":"%s","status":"%s"}}}`, m.ID, goal, status)
+		case "thread/goal/set":
+			if status = p.Status; p.Goal != "" {
+				goal = p.Goal
+			}
+			out(`{"id":%s,"result":{}}`, m.ID)
+			out(`{"method":"thread/goal/updated","params":{"threadId":"%s","goal":{"objective":"%s","status":"%s"}}}`, thread, goal, status)
+			if status == "active" {
+				begin(json.RawMessage("null"))
+			}
+		case "thread/name/set":
+			out(`{"id":%s,"error":{"code":-32600,"message":"no such thread"}}`, m.ID)
+		case "command/exec":
+			out(`{"id":%s,"result":{"exitCode":128,"stdout":"","stderr":"fatal: not a git repository"}}`, m.ID)
 		case "": // an answer to what was asked
 			switch string(m.ID) {
 			case "0", "1":
@@ -255,6 +282,40 @@ func (b *bench) want(what string) control.From {
 		b.Fatal("nothing said, wanted ", what)
 	}
 	panic("")
+}
+
+// «/words» of Codex's own window: each finds its work or goes to Codex as it is written; its refusal is said.
+func TestTheCommandsAsTheyAreWritten(t *testing.T) {
+	b := open(t, control.To{Resume: "th-9", Rights: "ask"})
+	b.want("chat ready")
+	for i, c := range []struct{ say, how, text string }{
+		{"/mcp", "finished", "bad: "},
+		{"/goal", "finished", "No goal"},
+		{"/diff", "finished", "fatal: not a git repository"},
+		{"/permissions", "finished", "Now: asks"},
+		{"/rename x", "broken", "no such thread"},
+		{"/rename", "finished", "Write the name"},
+		{"/status", "finished", "The model: own-model"},
+		{"/compact", "finished", ""},
+	} {
+		b.talk.Order(fmt.Sprint("c", i), control.Raw, c.say)
+		b.want("begin")
+		b.want("taken")
+		if c.say == "/compact" {
+			b.want("act going tool")
+			b.want("act ok tool")
+		}
+		if f := b.want("end " + c.how); !strings.HasPrefix(f.Text+f.Why, c.text) || f.ID != fmt.Sprint("c", i) {
+			t.Fatalf("%s: %+v", c.say, f)
+		}
+	}
+	b.talk.Order("own", control.Raw, "/hold it") // not one of ours: Codex is told as it is
+	b.want("begin")
+	b.want("taken")
+	b.want("act ok think")
+	b.want("act ok read")
+	b.want("say")
+	b.want("end finished")
 }
 
 // The words as they are written, and what is spent: read when the thread is there, renewed after - one that is not told
@@ -389,6 +450,32 @@ func TestStop(t *testing.T) {
 	b.want("taken")
 	b.talk.Stop()
 	b.want("end stopped")
+}
+
+// Codex goes to a goal by itself, a turn after a turn: «Stop» ends all of it, not one turn (0.180.0, 29.12).
+func TestStopPausesTheGoal(t *testing.T) {
+	b := open(t, control.To{Resume: "th-9"})
+	b.want("chat ready")
+	b.talk.Order("g", control.Raw, "/goal fly")
+	b.want("begin")
+	b.want("taken")
+	if f := b.want("end finished"); !strings.HasPrefix(f.Text, "The goal: fly") {
+		t.Fatal(f)
+	}
+	b.want("begin")
+	b.talk.Stop()
+	b.want("end stopped")
+	b.talk.Order("g2", control.Raw, "/goal") // had another turn begun, it would be told before this one
+	b.want("begin")
+	b.want("taken")
+	if f := b.want("end finished"); f.Text != "fly\npaused, to go on: /goal resume" {
+		t.Fatalf("%q", f.Text)
+	}
+	b.talk.Order("g3", control.Raw, "/goal resume")
+	b.want("begin")
+	b.want("taken")
+	b.want("end finished")
+	b.want("begin")
 }
 
 // Codex leaves the commands of a stopped turn running: the plugin ends them before it says «stopped».

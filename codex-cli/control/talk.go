@@ -64,6 +64,7 @@ type run struct {
 	spent    tokens
 	last     tokens
 	window   int64
+	goal     bool      // it goes to a goal by itself, turn after turn
 	quotas   [2]*quota // the account's limits, the shorter one first
 }
 
@@ -292,6 +293,8 @@ func (t *talk) give(r *run, o order) {
 		t.ask(r, "account/rateLimits/read", map[string]any{}, func(m line) {
 			t.finish(r, control.From{How: control.Finished, Text: t.full(r, m.Result)})
 		})
+	case control.Raw:
+		t.raw(r, o)
 	default:
 		t.turns(r, "")
 		t.finish(r, control.From{How: control.Broken, Why: t.c.t("нет такой команды: ", "no such command: ") + o.action})
@@ -343,6 +346,10 @@ func (t *talk) Stop() {
 	r := t.run
 	if r == nil || r.stopping {
 		return
+	}
+	if r.goal { // else the next turn begins as this one ends (0.180.0)
+		r.goal = false
+		t.ask(r, "thread/goal/set", map[string]any{"threadId": t.thread, "status": "paused", "origin": "user"}, nil)
 	}
 	if r.turn == nil && len(r.waiting) > 0 { // not given yet
 		for _, o := range r.waiting {

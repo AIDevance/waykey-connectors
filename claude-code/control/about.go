@@ -61,6 +61,8 @@ type catalogue struct {
 	Version string          `json:"version"`
 	Signed  bool            `json:"signed"`
 	Models  []control.Model `json:"models"`
+	// Commands - as the last conversation had them: with the person's own ones and those of the folder
+	Commands []control.Command `json:"commands"`
 }
 
 // always - what every Claude Code takes, until it is asked.
@@ -110,6 +112,7 @@ func (c *claude) about(k catalogue, why string) control.From {
 			{ID: "clear", Name: c.t("Новая беседа", "New conversation")},
 			{ID: "context", Name: c.t("Заполнение беседы", "How full it is")},
 			{ID: control.Raw, Name: c.t("Своя команда", "Another command"), Note: c.t("как в Claude Code, например /usage", "as in Claude Code, such as /usage")}},
+		Commands: k.Commands,
 		Rights: []control.Name{
 			{ID: "auto", Name: c.t("сам решает", "decides itself"), Note: c.t("спрашивает только об опасном", "asks about what is risky only")},
 			{ID: "edit", Name: c.t("править файлы в папке", "edits files in the folder"), Note: c.t("об остальном спрашивает", "asks about the rest")},
@@ -127,8 +130,13 @@ type told struct {
 		Description string   `json:"description"`
 		Efforts     []string `json:"supportedEffortLevels"`
 	} `json:"models"`
-	Account map[string]any `json:"account"`
-	Version string         `json:"claude_code_version"`
+	Account  map[string]any `json:"account"`
+	Commands []struct {
+		Name string `json:"name"`
+		Note string `json:"description"`
+		Hint string `json:"argumentHint"`
+	} `json:"commands"`
+	Version string `json:"claude_code_version"`
 }
 
 func (t told) catalogue() catalogue {
@@ -140,7 +148,40 @@ func (t told) catalogue() catalogue {
 		k.Models = append(k.Models, control.Model{Name: control.Name{ID: m.Value, Name: m.DisplayName, Note: m.Description},
 			Efforts: m.Efforts})
 	}
+	for _, m := range t.Commands {
+		if strings.HasPrefix(m.Name, "_") || strings.HasPrefix(m.Note, "(removed)") || m.Name == "" { // not for people
+			continue
+		}
+		note, _, _ := strings.Cut(strings.TrimSpace(m.Note), "\n")
+		if r := []rune(note); len(r) > 160 {
+			note = strings.TrimSpace(string(r[:160])) + "…"
+		}
+		k.Commands = append(k.Commands, control.Command{ID: m.Name, Hint: m.Hint, Note: note})
+	}
 	return k
+}
+
+// begun - a conversation's program has told its lists: they are the newest, and only there are the person's own commands and
+// the folder's.
+func (c *claude) begun(b json.RawMessage) {
+	var t told
+	if json.Unmarshal(b, &t) != nil || len(t.Models) == 0 {
+		return
+	}
+	n, k := t.catalogue(), catalogue{}
+	n.Exe = control.Stamp(version, c.exe)
+	control.Kept("claude-code", &k)
+	was, _ := json.Marshal(k)
+	if now, _ := json.Marshal(n); string(now) == string(was) {
+		return
+	}
+	control.Keep("claude-code", n)
+	c.mu.Lock()
+	say := c.say
+	c.mu.Unlock()
+	if say != nil {
+		say(c.about(n, c.unsigned(n)))
+	}
 }
 
 // called - a model as people know it: claude-haiku-5-5 is «Haiku 5.5». A name of another make stays as it is.

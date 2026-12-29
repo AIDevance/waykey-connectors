@@ -52,6 +52,9 @@ type event struct {
 			Info    json.RawMessage `json:"codexErrorInfo"`
 		} `json:"error"`
 	} `json:"turn"`
+	Goal struct {
+		Status string `json:"status"`
+	} `json:"goal"`
 	Usage struct {
 		Total  tokens `json:"total"`
 		Last   tokens `json:"last"`
@@ -125,6 +128,10 @@ func (t *talk) line(r *run, b []byte) {
 			n := int(r.last.All * 100 / r.window)
 			t.say(control.From{T: control.Usage, Full: &n})
 		}
+	case "thread/goal/updated":
+		r.goal = e.Goal.Status == "active"
+	case "thread/goal/cleared":
+		r.goal = false
 	case "turn/completed":
 		if r.turn == nil { // one at a time in a thread. A review begins under one id and ends under another (0.157.0)
 			return

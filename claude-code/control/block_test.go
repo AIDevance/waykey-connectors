@@ -67,7 +67,7 @@ func standin(dir string) {
 			note("request " + string(b))
 			switch m.Request["subtype"] {
 			case "initialize":
-				out(`{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"claude_code_version":"9.9","account":{"email":"x"},"models":[{"value":"default","displayName":"Default"},{"value":"opus","displayName":"Opus 5.5","supportedEffortLevels":["low","high"]},{"value":"haiku","displayName":"Haiku"}]}}}`, m.ID)
+				out(`{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"claude_code_version":"9.9","account":{"email":"x"},"models":[{"value":"default","displayName":"Default"},{"value":"opus","displayName":"Opus 5.5","supportedEffortLevels":["low","high"]},{"value":"haiku","displayName":"Haiku"}],"commands":[{"name":"usage","description":"Show it\nmore","argumentHint":"[x]"},{"name":"agents","description":"(removed) Ask Claude"},{"name":"__run","description":"inner"}]}}}`, m.ID)
 				continue
 			case "interrupt":
 				if strings.Contains(turn, "deaf") {
@@ -465,7 +465,8 @@ func TestAboutAsksANewProgramOnce(t *testing.T) {
 	if f := <-said; !f.Ready || len(f.Models) != 3 || f.Rights[0].Name != "сам решает" {
 		t.Fatalf("at once: %+v", f)
 	}
-	if f := <-said; f.AIVer != "9.9" || len(f.Models) != 2 || f.Models[0].Name.Name != "Opus 5.5" || len(f.Models[1].Efforts) != 0 {
+	if f := <-said; f.AIVer != "9.9" || len(f.Models) != 2 || f.Models[0].Name.Name != "Opus 5.5" || len(f.Models[1].Efforts) != 0 ||
+		len(f.Commands) != 1 || f.Commands[0] != (control.Command{ID: "usage", Hint: "[x]", Note: "Show it"}) {
 		t.Fatalf("from the program: %+v", f)
 	}
 	(&claude{exe: exe}).About("en", func(f control.From) { said <- f })
@@ -474,6 +475,11 @@ func TestAboutAsksANewProgramOnce(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "heard.txt")); strings.Count(string(b), "args") != 1 {
 		t.Fatalf("asked again:\n%s", b)
+	}
+	c := &claude{exe: exe, lang: "en", say: func(f control.From) { said <- f }}
+	c.begun([]byte(`{"models":[{"value":"opus","displayName":"Opus 5.6"}],"commands":[{"name":"mine","description":"of this folder"}]}`))
+	if f := <-said; len(f.Commands) != 1 || f.Commands[0].ID != "mine" || f.Models[0].Name.Name != "Opus 5.6" { // a conversation's own list is the newest
+		t.Fatalf("%+v", f)
 	}
 }
 

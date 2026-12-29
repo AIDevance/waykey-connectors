@@ -21,7 +21,7 @@ import (
 	"github.com/AIDevance/waykey-connectors/control"
 )
 
-var version = "1.0.0"
+var version = "1.1.0"
 
 type sample struct{ ru bool }
 
@@ -36,9 +36,11 @@ func (s *sample) About(lang string, say func(control.From)) {
 	say(control.From{Block: "sample", Version: version, AI: "Sample", AIVer: "1", Ready: true,
 		Models: []control.Model{{Name: control.Name{ID: "big", Name: "Big"}, Efforts: []string{"low", "high"}},
 			{Name: control.Name{ID: "small", Name: "Small"}}},
-		Rights:  []control.Name{n("all", "сам решает", "decides itself"), n("ask", "спрашивать", "asks")},
-		Actions: []control.Name{n(control.Compact, "Сжать беседу", "Compact"), n("clear", "Новая беседа", "New conversation")},
-		Tells:   []string{control.TellsFull, control.TellsLimits}})
+		Rights: []control.Name{n("all", "сам решает", "decides itself"), n("ask", "спрашивать", "asks")},
+		Actions: []control.Name{n(control.Compact, "Сжать беседу", "Compact"), n("clear", "Новая беседа", "New conversation"),
+			n(control.Raw, "Своя команда", "Your own command")},
+		Commands: []control.Command{{ID: "echo", Hint: "[words]", Note: n("", "повторить слова", "says the words again").Name}},
+		Tells:    []string{control.TellsFull, control.TellsLimits}})
 }
 
 func (s *sample) Open(o control.To, say func(control.From)) (control.Talk, error) {
@@ -71,7 +73,11 @@ type talk struct {
 }
 
 func (t *talk) Order(id, action, text string) {
-	if action != "" {
+	switch action {
+	case "":
+	case control.Raw: // «/echo x»: any word the owner writes, as it is
+		text = "command " + strings.TrimPrefix(text, "/")
+	default:
 		text = "command " + action + " " + text
 	}
 	t.mu.Lock()

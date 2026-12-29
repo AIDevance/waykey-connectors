@@ -104,7 +104,10 @@ func (t *talk) start() error {
 		return err
 	}
 	r.p, t.run = p, r
-	t.request(r, map[string]any{"subtype": "initialize"}, func(ok bool, why string, _ json.RawMessage) {
+	t.request(r, map[string]any{"subtype": "initialize"}, func(ok bool, why string, body json.RawMessage) {
+		if ok {
+			t.c.begun(body)
+		}
 		if !ok {
 			return // it ends by itself: ended tells why
 		}

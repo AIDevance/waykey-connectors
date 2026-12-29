@@ -31,7 +31,7 @@ The same in Go, ready to use: `wire.go` (the lines), `serve.go` (the reading, th
 
 | `t` | Fields | Meaning |
 |---|---|---|
-| `about` | `v`: 1, `block`, `version`, `ai`, `aiver`, `ready`, `why`, `models`, `rights`, `actions`, `tells` | The answer to `hello`, **at once**, with what you know; say it again when you know more. `ready` false - the AI is not here or not signed in, `why` tells the owner what to do. `tells`: `full`, `limits` - what your `usage` will bring; what is not in it the host says is not told. |
+| `about` | `v`: 1, `block`, `version`, `ai`, `aiver`, `ready`, `why`, `models`, `rights`, `actions`, `commands`, `tells` | The answer to `hello`, **at once**, with what you know; say it again when you know more. `ready` false - the AI is not here or not signed in, `why` tells the owner what to do. `tells`: `full`, `limits` - what your `usage` will bring; what is not in it the host says is not told. `commands` - what the AI's own program takes after «/», for the host's list. |
 | `chat` | `chat`, `state`, `resume`, `why`, `busy` | `starting`; `ready` with `resume`; `closed` (`why`, when it was not asked for); `lost` - the AI no longer has the conversation of `resume`, the host opens a new one. `busy` - works of the AI that go on by themselves in the background. |
 | `taken` | `chat`, `id` | The AI has this order in its memory. |
 | `known` | `chat`, `id` | This order was given before and is not done again. |
@@ -48,8 +48,13 @@ The same in Go, ready to use: `wire.go` (the lines), `serve.go` (the reading, th
 A model: `{"id":"opus","name":"Opus 5.5","note":"...","efforts":["low","high"]}`, no `efforts` - it takes none.
 A right and an action: `{"id":"ask","name":"asks","note":"about each change"}`. **The first right is the default, the
 last one is the most careful**: the host takes the last one by itself when nobody vouches for the owner's words. An
-action with the `id` `raw` is «a command as the AI's own program takes it», one with the `id` `compact` makes the conversation
+action with the `id` `raw` is «a command as the AI's own program takes it»: the owner writes `/word more` and, when `word`
+is not one of your `actions`, it comes with `option` `raw` and `text` as written - **any** word, one that is not in
+`commands` too: give it to the AI, and let its answer or its refusal be the `end`. One with the `id` `compact` makes the conversation
 shorter: the host offers it when the conversation is nearly full.
+A command: `{"id":"review","hint":"[what to look at]","note":"reviews the changes"}` - `id` the word itself, `hint` what may
+follow it, `note` one line in the owner's language. Take them from the AI's program when it can list them, so that they are
+renewed with it.
 
 ## What must hold
 
