@@ -351,6 +351,7 @@ func (t *talk) act(tool string, input json.RawMessage) control.From {
 		Query    string `json:"query"`
 		URL      string `json:"url"`
 		Prompt   string `json:"prompt"`
+		Skill    string `json:"skill"`
 	}
 	_ = json.Unmarshal(input, &in)
 	if in.File == "" {
@@ -363,6 +364,11 @@ func (t *talk) act(tool string, input json.RawMessage) control.From {
 	switch tool {
 	case "ToolSearch":
 		f.Title = t.c.t("поиск нужного инструмента", "looking for a tool")
+	case "Skill": // 1.2.3 (the owner 30.12.2026, the English window: «Did: Skill», «Looked for **/*»)
+		f.Title = t.c.t("чтение своей инструкции", "reading its instructions")
+		if in.Skill != "" {
+			f.Title += " «" + in.Skill + "»"
+		}
 	case "Read":
 		f.Kind, f.Title = control.Read, control.Short(t.folder, in.File)
 		if d := filepath.Dir(in.File); filepath.Base(d) == "tasks" && filepath.Ext(in.File) == ".output" { // the program's own file
@@ -377,6 +383,9 @@ func (t *talk) act(tool string, input json.RawMessage) control.From {
 		}
 	case "Grep", "Glob":
 		f.Kind, f.Title = control.Search, in.Pattern
+		if tool == "Glob" && strings.Trim(in.Pattern, "*/") == "" {
+			f.Title = t.c.t("файлы в папке", "the files of the folder")
+		}
 	case "WebSearch":
 		f.Kind, f.Title = control.Web, in.Query
 	case "WebFetch":

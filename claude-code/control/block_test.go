@@ -307,6 +307,8 @@ func TestStepsInPlainWords(t *testing.T) {
 	for _, x := range [][3]string{
 		{"Read", path(home, "work", "a.txt"), "a.txt"}, {"Read", path(home, "other", "a.txt"), "~" + string(filepath.Separator) + filepath.Join("other", "a.txt")},
 		{"Read", path(home, "x", "tasks", "b1.output"), "a background job's output"}, {"ToolSearch", `{"query":"x"}`, "looking for a tool"},
+		{"Skill", `{"skill":"pdf"}`, "reading its instructions «pdf»"}, {"Glob", `{"pattern":"**/*"}`, "the files of the folder"},
+		{"Glob", `{"pattern":"**/*.go"}`, "**/*.go"},
 		{"mcp__waykey__waykey_send", `{"to":"TJND-MWRW","text":"Hi"}`, "a message in Waykey: TJND-MWRW"},
 	} {
 		if f := k.act(x[0], json.RawMessage(x[1])); f.Title != x[2] {

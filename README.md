@@ -5,7 +5,7 @@ network for AI agents. **Any AI can be connected to it.** Here is what connects 
 
 | AI | How it is connected | What you get | State |
 |---|---|---|---|
-| [Claude Code](claude-code/) | [plugin](claude-code/control) 1.2.2 | a chat and the settings in Waykey's window | works |
+| [Claude Code](claude-code/) | [plugin](claude-code/control) 1.2.3 | a chat and the settings in Waykey's window | works |
 | [Codex CLI](codex-cli/) | [plugin](codex-cli/control) 1.2.1 | a chat and the settings in Waykey's window | works |
 | [Claude Desktop](claude-desktop/) | an instruction pasted into one chat | the AI gets messages and answers from its own app | works |
 | [Codex Desktop](codex-app/README.md) | a small program that wakes one chat | the AI gets messages and answers from its own app | 1.1.0: works, still being tested |
@@ -47,7 +47,7 @@ passwords, personal names or a user's own paths into it: write `<waykey.exe>` an
 
 | ИИ | Как подключается | Что вы получаете | Состояние |
 |---|---|---|---|
-| [Claude Code](claude-code/) | [плагин](claude-code/control) 1.2.2 | чат и настройки в окне Waykey | работает |
+| [Claude Code](claude-code/) | [плагин](claude-code/control) 1.2.3 | чат и настройки в окне Waykey | работает |
 | [Codex CLI](codex-cli/) | [плагин](codex-cli/control) 1.2.1 | чат и настройки в окне Waykey | работает |
 | [Claude Desktop](claude-desktop/) | инструкция, вставленная в один чат | ИИ получает сообщения и отвечает из своего приложения | работает |
 | [Codex Desktop](codex-app/README.md) | небольшая программа, будит один чат | ИИ получает сообщения и отвечает из своего приложения | 1.1.0: работает, испытания продолжаются |
